@@ -10,10 +10,22 @@
   },
   "homepage": "https://github.com/elayneh/sandprint#readme",
   "bugs": "https://github.com/elayneh/sandprint/issues",
-  "keywords": ["gdpr", "privacy", "data-deletion", "right-to-erasure", "dsar", "drizzle", "prisma", "better-auth", "typescript"],
+  "keywords": [
+    "gdpr",
+    "privacy",
+    "data-deletion",
+    "right-to-erasure",
+    "dsar",
+    "drizzle",
+    "prisma",
+    "better-auth",
+    "typescript"
+  ],
   "type": "module",
   "sideEffects": false,
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -51,15 +63,22 @@
     "build": "tsup",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "dev": "tsup --watch",
+    "clean": "rm -rf dist",
+    "prepublishOnly": "pnpm test && pnpm typecheck && pnpm build"
   },
   "peerDependencies": {
     "@aws-sdk/client-s3": ">=3",
     "drizzle-orm": ">=0.36"
   },
   "peerDependenciesMeta": {
-    "@aws-sdk/client-s3": { "optional": true },
-    "drizzle-orm": { "optional": true }
+    "@aws-sdk/client-s3": {
+      "optional": true
+    },
+    "drizzle-orm": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@aws-sdk/client-s3": "^3.700.0",

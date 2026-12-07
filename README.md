@@ -104,7 +104,75 @@ The receipt holds counts and IDs only, never personal data.
 
 ```bash
 npm install sandprint
+# or
+pnpm add sandprint
+yarn add sandprint
+bun add sandprint
 ```
+
+Install only what you use. Sandprint has no required dependencies:
+
+| You use | Also install |
+|---|---|
+| Drizzle | `drizzle-orm` (you already have it) |
+| Prisma | `@prisma/client` (you already have it) |
+| S3 or R2 file deletion | `@aws-sdk/client-s3` |
+| Stripe, PostHog, Resend | nothing, they use `fetch` |
+
+### Update
+
+```bash
+npm update sandprint
+# or
+pnpm update sandprint
+yarn upgrade sandprint
+bun update sandprint
+```
+
+To jump to the newest version, including major versions:
+
+```bash
+npm install sandprint@latest
+```
+
+Check your version:
+
+```bash
+npm ls sandprint
+```
+
+Read the changelog before a major update. Erase rules are safety rules, so run `preview` on a test user after every update.
+
+### Uninstall
+
+```bash
+npm uninstall sandprint
+# or
+pnpm remove sandprint
+yarn remove sandprint
+bun remove sandprint
+```
+
+Then clean up:
+
+1. Delete `sandprint.config.ts`.
+2. Remove `sandprintBeforeDelete` from your better-auth config, if you used it.
+3. Remove `npx sandprint check` from your CI.
+4. Remove `SANDPRINT_PRIVATE_KEY` and `SANDPRINT_SALT` from your environment.
+5. Decide what to do with Sandprint's tables (`sandprint_receipts`, `sandprint_jobs`, `sandprint_erased`). Keep them if you may need to prove past deletions. They hold no personal data.
+
+Uninstalling never touches your users' data.
+
+### CLI
+
+| Command | What it does |
+|---|---|
+| `npx sandprint --help` | Show all commands |
+| `npx sandprint keygen` | Create the key pair that signs receipts |
+| `npx sandprint verify <receipt.json> --key <public.pem>` | Check a receipt is signed and unchanged |
+| `npx sandprint init` | Generate `sandprint.config.ts` from your schema (coming in v0.1) |
+| `npx sandprint check` | Fail CI when personal data has no rule (coming in v0.1) |
+| `npx sandprint replay --since <date>` | Re-erase users after a backup restore (coming in v0.1) |
 
 ### Generate your config
 
@@ -358,10 +426,51 @@ The database part rolls back fully. Service jobs retry and resume. The receipt s
 
 ## Development
 
+Requires Node.js 20+ and pnpm (run `corepack enable` once).
+
 ```bash
+git clone https://github.com/elayneh/sandprint.git
+cd sandprint
 pnpm install
-pnpm test        # runs against a real Postgres (PGlite), no Docker needed
+```
+
+| Command | What it does |
+|---|---|
+| `pnpm test` | Run all tests against a real Postgres (PGlite), no Docker needed |
+| `pnpm test:watch` | Re-run tests on every change |
+| `pnpm typecheck` | Check types without building |
+| `pnpm build` | Build the package into `packages/sandprint/dist` |
+| `pnpm dev` | Rebuild on every change |
+| `pnpm clean` | Remove build output |
+| `pnpm reset` | Remove build output and all `node_modules`, then reinstall |
+| `pnpm outdated -r` | List dependencies with newer versions |
+| `pnpm update -r` | Update dependencies within allowed ranges |
+| `pnpm update -r --latest` | Update dependencies to their latest versions |
+
+Try the CLI locally:
+
+```bash
 pnpm build
+node packages/sandprint/dist/cli/index.js --help
+```
+
+Test the package in another app before publishing:
+
+```bash
+cd packages/sandprint
+pnpm pack
+# in your app:
+npm install /path/to/sandprint-0.0.1.tgz
+```
+
+### Release
+
+```bash
+pnpm test && pnpm typecheck && pnpm build
+cd packages/sandprint
+npm version patch        # or minor, major
+npm publish --otp=<code>
+git push --follow-tags
 ```
 
 Project layout:
