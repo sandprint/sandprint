@@ -14,3 +14,5 @@ harness/public-schemas/.work
 packages/sandprint/test/.tmp-typeorm-options
 packages/sandprint/test/.tmp-check
 packages/sandprint/test/.tmp-prisma
+packages/sandprint/README.md
+packages/sandprint/LICENSE

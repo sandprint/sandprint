@@ -1,6 +1,6 @@
 {
   "name": "sandprint",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Remove a user's digital footprint from your app. Every table, every service, with proof.",
   "license": "MIT",
   "author": "Belayneh Getachew",
@@ -33,35 +33,66 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./drizzle": {
-      "types": "./dist/drizzle/index.d.ts",
-      "import": "./dist/drizzle/index.js",
-      "require": "./dist/drizzle/index.cjs"
+      "import": {
+        "types": "./dist/drizzle/index.d.ts",
+        "default": "./dist/drizzle/index.js"
+      },
+      "require": {
+        "types": "./dist/drizzle/index.d.cts",
+        "default": "./dist/drizzle/index.cjs"
+      }
     },
     "./prisma": {
-      "types": "./dist/prisma/index.d.ts",
-      "import": "./dist/prisma/index.js",
-      "require": "./dist/prisma/index.cjs"
+      "import": {
+        "types": "./dist/prisma/index.d.ts",
+        "default": "./dist/prisma/index.js"
+      },
+      "require": {
+        "types": "./dist/prisma/index.d.cts",
+        "default": "./dist/prisma/index.cjs"
+      }
     },
     "./connectors": {
-      "types": "./dist/connectors/index.d.ts",
-      "import": "./dist/connectors/index.js",
-      "require": "./dist/connectors/index.cjs"
+      "import": {
+        "types": "./dist/connectors/index.d.ts",
+        "default": "./dist/connectors/index.js"
+      },
+      "require": {
+        "types": "./dist/connectors/index.d.cts",
+        "default": "./dist/connectors/index.cjs"
+      }
     },
     "./better-auth": {
-      "types": "./dist/better-auth/index.d.ts",
-      "import": "./dist/better-auth/index.js",
-      "require": "./dist/better-auth/index.cjs"
+      "import": {
+        "types": "./dist/better-auth/index.d.ts",
+        "default": "./dist/better-auth/index.js"
+      },
+      "require": {
+        "types": "./dist/better-auth/index.d.cts",
+        "default": "./dist/better-auth/index.cjs"
+      }
     },
     "./typeorm": {
-      "types": "./dist/typeorm/index.d.ts",
-      "import": "./dist/typeorm/index.js",
-      "require": "./dist/typeorm/index.cjs"
-    }
+      "import": {
+        "types": "./dist/typeorm/index.d.ts",
+        "default": "./dist/typeorm/index.js"
+      },
+      "require": {
+        "types": "./dist/typeorm/index.d.cts",
+        "default": "./dist/typeorm/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
   },
   "bin": {
     "sandprint": "./dist/cli/index.js"
@@ -73,7 +104,8 @@
     "typecheck": "tsc --noEmit",
     "dev": "tsup --watch",
     "clean": "rm -rf dist",
-    "prepublishOnly": "pnpm test && pnpm typecheck && pnpm build"
+    "prepublishOnly": "pnpm test && pnpm typecheck && pnpm build",
+    "prepack": "cp ../../README.md ../../LICENSE ."
   },
   "peerDependencies": {
     "@aws-sdk/client-s3": ">=3",
