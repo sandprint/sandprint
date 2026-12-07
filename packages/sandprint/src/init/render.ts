@@ -2,7 +2,8 @@ import type { Analysis, AnalyzedTable } from "./model.js";
 
 export type RenderOptions =
   | { orm?: "drizzle"; schemaImports: string[]; dbImport: string; dbExport?: string }
-  | { orm: "typeorm"; dataSourceImport: string; dataSourceExport: string };
+  | { orm: "typeorm"; dataSourceImport: string; dataSourceExport: string }
+  | { orm: "prisma"; dbImport: string; dbExport?: string };
 
 function alias(source: number, total: number): string {
   return total === 1 ? "schema" : `schema${source + 1}`;
@@ -17,13 +18,18 @@ function key(name: string): string {
 }
 
 function linkExpr(ref: string, column: string, source: number, options: RenderOptions): string {
-  if (options.orm === "typeorm") return `link(${JSON.stringify(ref)}, ${JSON.stringify(column)})`;
+  if (options.orm === "typeorm" || options.orm === "prisma") return `link(${JSON.stringify(ref)}, ${JSON.stringify(column)})`;
   return `${alias(source, options.schemaImports.length)}.${ref}.${column}`;
 }
 
 function ruleLink(table: AnalyzedTable, options: RenderOptions): string {
   const first = linkExpr(table.ref, table.linkColumn, table.source, options);
   if (!table.via?.length) return first;
+  if (options.orm === "prisma") {
+    const last = table.via[table.via.length - 1]!;
+    const chain = [table.relation, ...table.via.slice(0, -1).map((v) => v.relation), last.column];
+    return linkExpr(table.ref, chain.join("."), table.source, options);
+  }
   return `path(${[first, ...table.via.map((v) => linkExpr(v.ref, v.column, v.source, options))].join(", ")})`;
 }
 
@@ -84,7 +90,12 @@ export function renderConfig(analysis: Analysis, options: RenderOptions): string
   const imports = ['import { defineSandprint } from "sandprint";'];
   const usesPath = analysis.tables.some((t) => t.via?.length);
   let adapter: string;
-  if (options.orm === "typeorm") {
+  if (options.orm === "prisma") {
+    const client = options.dbExport ?? "prisma";
+    imports.push('import { prismaAdapter, link } from "sandprint/prisma";');
+    imports.push(`import { ${client} } from ${JSON.stringify(options.dbImport)};`);
+    adapter = `prismaAdapter(${client})`;
+  } else if (options.orm === "typeorm") {
     const isDefault = options.dataSourceExport === "default";
     const local = isDefault ? "dataSource" : options.dataSourceExport;
     imports.push(`import { typeormAdapter, link${usesPath ? ", path" : ""} } from "sandprint/typeorm";`);

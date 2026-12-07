@@ -6,6 +6,7 @@ export interface ModelColumn {
   key: string;
   dbName: string;
   primary: boolean;
+  boolean?: boolean;
 }
 
 export interface ModelTable {
@@ -21,6 +22,7 @@ export type OnDelete = "cascade" | "set null" | "set default" | "restrict" | "no
 
 export interface ModelForeignKey {
   columnKey: string;
+  relation?: string;
   target: ModelTable;
   onDelete?: OnDelete;
   unique?: boolean;
@@ -33,7 +35,8 @@ export interface AnalyzedTable {
   dbName: string;
   linkColumn: string;
   linkKind: "foreignKey" | "name" | "path";
-  via?: { source: number; ref: string; dbName: string; column: string }[];
+  via?: { source: number; ref: string; dbName: string; column: string; relation?: string }[];
+  relation?: string;
   linkOnDelete?: OnDelete;
   action: SuggestedAction;
   why: string;
@@ -62,12 +65,12 @@ export interface AnalyzeOptions {
   keyBy?: "ref" | "dbName";
 }
 
-const PERSONAL = /(^|_)(e?mail|email_?address|phone|phone_?number|mobile|tel|first_?name|last_?name|full_?name|given_?name|family_?name|middle_?name|(author|user|customer|sender|recipient|owner|contact|member|client|patient|employee)_?name|username|nickname|address|street|address_?line\d?|city|zip|postal_?code|postcode|ip|ip_?address|user_?agent|birth|birthday|birth_?date|dob|date_?of_?birth|national_?id|ssn|tax_?id|passport|avatar|avatar_?url|photo|profile_?(image|photo|picture)|bio|latitude|longitude|lat|lng|gender)$/i;
-const PERSON_ONLY = /(^|_)(name|display_?name|image|location|picture)$/i;
+const PERSONAL = /(^|_)(e?mail|email_?address|phone|phone_?number|mobile|tel|first_?name|last_?name|full_?name|given_?name|family_?name|middle_?name|(author|user|customer|sender|recipient|owner|contact|member|client|patient|employee)_?name|username|nickname|address|street|address_?line\d?|city|zip|postal_?code|postcode|ip|ip_?address|user_?agent|birth|birthday|birth_?date|dob|date_?of_?birth|national_?id|ssn|tax_?id|passport|avatar|avatar_?url|photo|profile_?(image|photo|picture)|latitude|longitude|lat|lng|gender)$/i;
+const PERSON_ONLY = /(^|_)(name|display_?name|image|location|picture|bio)$/i;
 const PERSON_TABLE = /(^|_)(users?|(user|member|customer)_?profiles?|profiles|contacts?|customers?|clients?|members?|persons?|people|employees?|staff|patients?|leads?|subscribers?|applicants?|candidates?|guests?|attendees?|authors?|accounts?)$/i;
 const CONTENT = /(^|_)(body|content|text|message|comment|note|description)$/i;
-const OWNER_LINK = /^(user|author|owner|creator|member|account|customer)(_?id)?$/i;
-const AUDIT_LINK = /^(created|updated|modified|last_?modified|deleted|approved|reviewed|archived|resolved|closed|completed|submitted|published|invited|requested|rejected|cancell?ed|uploaded|verified)_?by(_?[a-z]+?)?(_?id)?$/i;
+const OWNER_LINK = /^(user|author|owner|creator|member|account)(_?id)?$/i;
+const AUDIT_LINK = /^(created|updated|modified|last_?modified|deleted|approved|reviewed|archived|resolved|closed|completed|submitted|published|invited|requested|rejected|cancell?ed|uploaded|verified|reported|flagged)_?by(_?[a-z]+?)?(_?id)?$/i;
 const AUDIT_TABLE = /audit|log|event|history|activity|trail/i;
 const AUDIT_ONLY = /audit|(^|_)logs?$|trail|(^|_)history$/i;
 const MAX_PATH = 3;
@@ -91,6 +94,7 @@ function isPersonTable(table: ModelTable): boolean {
 }
 
 function isPersonal(column: ModelColumn, table?: ModelTable): boolean {
+  if (column.boolean) return false;
   if (PERSONAL.test(snake(column.key)) || PERSONAL.test(column.dbName)) return true;
   return Boolean(table && isPersonTable(table)) && (PERSON_ONLY.test(snake(column.key)) || PERSON_ONLY.test(column.dbName));
 }
@@ -197,7 +201,7 @@ export function analyzeModel(tables: ModelTable[], options: AnalyzeOptions = {})
   const noForeignKey = new Map<string, string[]>();
   const extraStamps = new Map<string, string[]>();
   const unlinkedPersonal: { table: ModelTable; columns: string[] }[] = [];
-  const linked: { table: ModelTable; linkKey: string; linkKind: AnalyzedTable["linkKind"]; onDelete?: OnDelete }[] = [];
+  const linked: { table: ModelTable; linkKey: string; linkKind: AnalyzedTable["linkKind"]; onDelete?: OnDelete; relation?: string }[] = [];
 
   for (const table of tables) {
     if (table === users) continue;
@@ -205,7 +209,7 @@ export function analyzeModel(tables: ModelTable[], options: AnalyzeOptions = {})
     if (toUsers.length > 0) {
       const isAudit = (key: string) => AUDIT_LINK.test(snake(key));
       const preferred = toUsers.find((fk) => /^user/i.test(fk.columnKey)) ?? toUsers.find((fk) => !isAudit(fk.columnKey)) ?? toUsers[0]!;
-      linked.push({ table, linkKey: preferred.columnKey, linkKind: "foreignKey", onDelete: preferred.onDelete });
+      linked.push({ table, linkKey: preferred.columnKey, linkKind: "foreignKey", onDelete: preferred.onDelete, relation: preferred.relation });
       if (toUsers.length > 1) {
         const rest = toUsers.filter((fk) => fk !== preferred).map((fk) => fk.columnKey).join(", ");
         warnings.push(`${table.dbName}: links to ${users.dbName} in more than one column. Sandprint uses "${preferred.columnKey}". Check ${rest}`);
@@ -249,9 +253,9 @@ export function analyzeModel(tables: ModelTable[], options: AnalyzeOptions = {})
     tables.filter((t) => FINANCIAL.test(tableWords(t).join(" "))).flatMap((t) => t.foreignKeys.map((fk) => fk.target)),
   );
   const result = new Map<ModelTable, AnalyzedTable>(
-    linked.map(({ table, linkKey, linkKind, onDelete }) => [
+    linked.map(({ table, linkKey, linkKind, onDelete, relation }) => [
       table,
-      { source: table.source, key: keyOf(table), ref: table.ref, dbName: table.dbName, linkColumn: linkKey, linkKind, linkOnDelete: onDelete, after: [], ...suggest(table, linkKey, { users, onDelete, billingParent: billingParents.has(table) && BILLING_PARENT.test(tableWords(table).join(" ")) }) },
+      { source: table.source, key: keyOf(table), ref: table.ref, dbName: table.dbName, linkColumn: linkKey, linkKind, linkOnDelete: onDelete, relation, after: [], ...suggest(table, linkKey, { users, onDelete, billingParent: billingParents.has(table) && BILLING_PARENT.test(tableWords(table).join(" ")) }) },
     ]),
   );
   const removesRows = (t: AnalyzedTable) => t.action === "delete" || t.action === "transferOrDelete" || t.action === "decide";
@@ -287,7 +291,8 @@ export function analyzeModel(tables: ModelTable[], options: AnalyzeOptions = {})
         linkColumn: fk.columnKey,
         linkKind: "path",
         linkOnDelete: fk.onDelete,
-        via: [{ source: parent.source, ref: parent.ref, dbName: parent.dbName, column: parent.linkColumn }, ...(parent.via ?? [])],
+        relation: fk.relation,
+        via: [{ source: parent.source, ref: parent.ref, dbName: parent.dbName, column: parent.linkColumn, relation: parent.relation }, ...(parent.via ?? [])],
         after: [],
         ...suggestion,
       });

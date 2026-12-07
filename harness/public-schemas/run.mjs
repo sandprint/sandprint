@@ -54,11 +54,12 @@ function must(command, cwd) {
 }
 
 function checkout(target) {
-  const dir = join(work, `${target.repo.replace("/", "_")}@${target.commit.slice(0, 12)}`);
+  const dir = join(work, `${target.repo.replace("/", "_")}@${target.commit.slice(0, 12)}${target.sparse ? "-sparse" : ""}`);
   if (!existsSync(join(dir, ".git"))) {
     mkdirSync(dir, { recursive: true });
     must("git init -q", dir);
-    must(`git fetch -q --depth 1 https://github.com/${target.repo} ${target.commit}`, dir);
+    if (target.sparse) must(`git sparse-checkout set --no-cone ${target.sparse.map((p) => JSON.stringify(p)).join(" ")}`, dir);
+    must(`git fetch -q --depth 1 ${target.sparse ? "--filter=blob:none " : ""}https://github.com/${target.repo} ${target.commit}`, dir);
     must("git -c advice.detachedHead=false checkout -q FETCH_HEAD", dir);
   }
   return dir;

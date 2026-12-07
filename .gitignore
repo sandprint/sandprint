@@ -13,3 +13,4 @@ packages/sandprint/test/.tmp-typeorm
 harness/public-schemas/.work
 packages/sandprint/test/.tmp-typeorm-options
 packages/sandprint/test/.tmp-check
+packages/sandprint/test/.tmp-prisma

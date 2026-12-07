@@ -10,13 +10,15 @@ Commands
   keygen                          Create an Ed25519 key pair for signing receipts
   verify <receipt.json> --key <public.pem>
                                   Check a receipt's signature
-  init                            Generate sandprint.config.ts from your Drizzle or TypeORM schema
-    --orm <drizzle|typeorm>       Default: detected
-    --schema <path>               Drizzle schema file or folder (repeatable). Default: from drizzle.config
+  init                            Generate sandprint.config.ts from your Drizzle, Prisma or TypeORM schema
+    --orm <drizzle|prisma|typeorm>
+                                  Default: detected
+    --schema <path>               Drizzle schema file or folder (repeatable), or Prisma schema file or folder.
+                                  Default: from drizzle.config, prisma.config or prisma/schema.prisma
     --data-source <path>          TypeORM DataSource file. Default: from your typeorm script or common paths
     --users <name>                Users table. Default: users or user
-    --db <path>                   File that exports your db or DataSource, for the config import
-    --db-export <name>            Name of that export. Default: db, or the DataSource export
+    --db <path>                   File that exports your db, Prisma client or DataSource, for the config import
+    --db-export <name>            Name of that export. Default: db, prisma, or the DataSource export
     --out <path>                  Output file. Default: sandprint.config.ts
     --print                       Print the config instead of writing it
     --json                        Print the analysis as JSON instead of writing a config
@@ -76,7 +78,7 @@ async function main(): Promise<number> {
     case "init": {
       const result = await runInit({
         cwd: process.cwd(),
-        orm: values.orm === "typeorm" || values.orm === "drizzle" ? values.orm : undefined,
+        orm: values.orm === "typeorm" || values.orm === "drizzle" || values.orm === "prisma" ? values.orm : undefined,
         schema: values.schema,
         dataSource: values["data-source"],
         users: values.users,
@@ -100,7 +102,7 @@ async function main(): Promise<number> {
       const result = await runCheck({
         cwd,
         config: values.config,
-        orm: values.orm === "typeorm" || values.orm === "drizzle" ? values.orm : undefined,
+        orm: values.orm === "typeorm" || values.orm === "drizzle" || values.orm === "prisma" ? values.orm : undefined,
         schema: values.schema,
         dataSource: values["data-source"],
         users: values.users,

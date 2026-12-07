@@ -45,7 +45,7 @@ export function drizzleModel(sources: SchemaSource[]): ModelTable[] {
           source: index,
           ref: exportName,
           dbName: getTableName(value),
-          columns: Object.entries(columns).map(([key, c]) => ({ key, dbName: c.name, primary: c.primary })),
+          columns: Object.entries(columns).map(([key, c]) => ({ key, dbName: c.name, primary: c.primary, boolean: c.dataType === "boolean" })),
           foreignKeys: [],
         },
       });

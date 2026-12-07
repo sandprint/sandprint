@@ -5,7 +5,9 @@
     "commit": "a8989b522fa3672a2ae52f053105e40993b36ca1",
     "license": "Apache-2.0",
     "orm": "drizzle",
-    "setup": ["pnpm install --ignore-scripts"],
+    "setup": [
+      "pnpm install --ignore-scripts"
+    ],
     "args": []
   },
   {
@@ -15,8 +17,14 @@
     "license": "MIT",
     "orm": "drizzle",
     "dir": "cli/template/extras",
-    "setup": ["echo '{\"private\":true}' > package.json", "npm install --no-save --ignore-scripts --no-audit --no-fund drizzle-orm@0.41.0"],
-    "args": ["--schema", "src/server/db/schema-drizzle/with-better-auth-postgres.ts"]
+    "setup": [
+      "echo '{\"private\":true}' > package.json",
+      "npm install --no-save --ignore-scripts --no-audit --no-fund drizzle-orm@0.41.0"
+    ],
+    "args": [
+      "--schema",
+      "src/server/db/schema-drizzle/with-better-auth-postgres.ts"
+    ]
   },
   {
     "name": "create-t3-app-auth-mysql",
@@ -25,8 +33,14 @@
     "license": "MIT",
     "orm": "drizzle",
     "dir": "cli/template/extras",
-    "setup": ["echo '{\"private\":true}' > package.json", "npm install --no-save --ignore-scripts --no-audit --no-fund drizzle-orm@0.41.0"],
-    "args": ["--schema", "src/server/db/schema-drizzle/with-auth-mysql.ts"]
+    "setup": [
+      "echo '{\"private\":true}' > package.json",
+      "npm install --no-save --ignore-scripts --no-audit --no-fund drizzle-orm@0.41.0"
+    ],
+    "args": [
+      "--schema",
+      "src/server/db/schema-drizzle/with-auth-mysql.ts"
+    ]
   },
   {
     "name": "create-t3-app-better-auth-sqlite",
@@ -35,8 +49,14 @@
     "license": "MIT",
     "orm": "drizzle",
     "dir": "cli/template/extras",
-    "setup": ["echo '{\"private\":true}' > package.json", "npm install --no-save --ignore-scripts --no-audit --no-fund drizzle-orm@0.41.0"],
-    "args": ["--schema", "src/server/db/schema-drizzle/with-better-auth-sqlite.ts"]
+    "setup": [
+      "echo '{\"private\":true}' > package.json",
+      "npm install --no-save --ignore-scripts --no-audit --no-fund drizzle-orm@0.41.0"
+    ],
+    "args": [
+      "--schema",
+      "src/server/db/schema-drizzle/with-better-auth-sqlite.ts"
+    ]
   },
   {
     "name": "zero",
@@ -45,7 +65,9 @@
     "license": "MIT",
     "orm": "drizzle",
     "dir": "apps/server",
-    "setup": ["cd ../.. && pnpm install --ignore-scripts --filter ./apps/server..."],
+    "setup": [
+      "cd ../.. && pnpm install --ignore-scripts --filter ./apps/server..."
+    ],
     "args": []
   },
   {
@@ -54,9 +76,17 @@
     "commit": "9620f159eefe38f47747d02ab162852367c5472c",
     "license": "MIT",
     "orm": "typeorm",
-    "setup": ["npm install --ignore-scripts --no-audit --no-fund --legacy-peer-deps", "npm run build"],
-    "env": { "DATABASE_TYPE": "postgres" },
-    "args": ["--data-source", "dist/database/data-source.js"]
+    "setup": [
+      "npm install --ignore-scripts --no-audit --no-fund --legacy-peer-deps",
+      "npm run build"
+    ],
+    "env": {
+      "DATABASE_TYPE": "postgres"
+    },
+    "args": [
+      "--data-source",
+      "dist/database/data-source.js"
+    ]
   },
   {
     "name": "tooljet",
@@ -69,8 +99,52 @@
       "npm ci --ignore-scripts --no-audit --no-fund --legacy-peer-deps --engine-strict=false",
       "npx tsc -p tsconfig.build.json || true"
     ],
-    "env": { "TS_NODE_BASEURL": "./dist" },
-    "node": ["-r", "tsconfig-paths/register"],
-    "args": ["--data-source", "dist/ormconfig.js"]
+    "env": {
+      "TS_NODE_BASEURL": "./dist"
+    },
+    "node": [
+      "-r",
+      "tsconfig-paths/register"
+    ],
+    "args": [
+      "--data-source",
+      "dist/ormconfig.js"
+    ]
+  },
+  {
+    "name": "cal.com",
+    "repo": "calcom/cal.com",
+    "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+    "license": "MIT",
+    "orm": "prisma",
+    "dir": "packages/prisma",
+    "sparse": [
+      "/packages/prisma/*.prisma"
+    ],
+    "args": []
+  },
+  {
+    "name": "documenso",
+    "repo": "documenso/documenso",
+    "commit": "17e302a100de3316c796c695c25382371cd573c2",
+    "license": "AGPL-3.0",
+    "orm": "prisma",
+    "dir": "packages/prisma",
+    "sparse": [
+      "/packages/prisma/*.prisma"
+    ],
+    "args": []
+  },
+  {
+    "name": "dub",
+    "repo": "dubinc/dub",
+    "commit": "d491d094ff6d0285916338ce9df27a21690df4e8",
+    "license": "AGPL-3.0",
+    "orm": "prisma",
+    "dir": "apps/web",
+    "sparse": [
+      "/apps/web/prisma/"
+    ],
+    "args": []
   }
 ]

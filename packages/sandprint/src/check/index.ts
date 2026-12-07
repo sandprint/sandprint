@@ -85,7 +85,7 @@ function target(step: unknown): Target | null {
     if (typeof named === "string") return { name: named, column };
   }
   const { model, field } = step as { model?: unknown; field?: unknown };
-  if (typeof model === "string" && typeof field === "string") return { name: model, column: field.split(".")[0] };
+  if (typeof model === "string" && typeof field === "string") return { name: model, column: field.includes(".") ? undefined : field };
   return null;
 }
 

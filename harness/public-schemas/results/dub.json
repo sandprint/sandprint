@@ -1,0 +1,225 @@
+{
+  "repo": "https://github.com/dubinc/dub",
+  "commit": "d491d094ff6d0285916338ce9df27a21690df4e8",
+  "license": "AGPL-3.0",
+  "dir": "apps/web",
+  "result": {
+    "orm": "prisma",
+    "users": {
+      "table": "User",
+      "id": "id"
+    },
+    "tables": [
+      {
+        "table": "Account",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "Customer",
+        "link": "linkId",
+        "linkKind": "path",
+        "via": [
+          "Link.userId"
+        ],
+        "action": "decide",
+        "why": "belongs to Link rows. If you delete those, delete these too"
+      },
+      {
+        "table": "Dashboard",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)"
+      },
+      {
+        "table": "FolderAccessRequest",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)"
+      },
+      {
+        "table": "FolderUser",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "the user's membership in other rows"
+      },
+      {
+        "table": "FolderWebhook",
+        "link": "webhookId",
+        "linkKind": "path",
+        "via": [
+          "Webhook.installationId",
+          "InstalledIntegration.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Webhook rows, which are deleted"
+      },
+      {
+        "table": "InstalledIntegration",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
+        "after": [
+          "OAuthRefreshToken",
+          "RestrictedToken",
+          "Webhook"
+        ]
+      },
+      {
+        "table": "Integration",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "decide",
+        "why": "not sure. Choose delete, anonymize or keep",
+        "after": [
+          "InstalledIntegration",
+          "OAuthApp"
+        ]
+      },
+      {
+        "table": "Link",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "decide",
+        "why": "not sure. Choose delete, anonymize or keep",
+        "after": [
+          "Customer",
+          "Dashboard",
+          "LinkTag",
+          "LinkWebhook"
+        ]
+      },
+      {
+        "table": "LinkTag",
+        "link": "linkId",
+        "linkKind": "path",
+        "via": [
+          "Link.userId"
+        ],
+        "action": "decide",
+        "why": "belongs to Link rows. If you delete those, delete these too"
+      },
+      {
+        "table": "LinkWebhook",
+        "link": "linkId",
+        "linkKind": "path",
+        "via": [
+          "Link.userId"
+        ],
+        "action": "decide",
+        "why": "belongs to Link rows. If you delete those, delete these too"
+      },
+      {
+        "table": "NotificationPreference",
+        "link": "projectUserId",
+        "linkKind": "path",
+        "via": [
+          "ProjectUsers.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to ProjectUsers rows, which are deleted"
+      },
+      {
+        "table": "OAuthApp",
+        "link": "integrationId",
+        "linkKind": "path",
+        "via": [
+          "Integration.userId"
+        ],
+        "action": "decide",
+        "why": "belongs to Integration rows. If you delete those, delete these too",
+        "after": [
+          "OAuthCode"
+        ]
+      },
+      {
+        "table": "OAuthCode",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "OAuthRefreshToken",
+        "link": "accessTokenId",
+        "linkKind": "path",
+        "via": [
+          "RestrictedToken.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to RestrictedToken rows, which are deleted"
+      },
+      {
+        "table": "ProjectUsers",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "the user's membership in other rows",
+        "after": [
+          "NotificationPreference"
+        ]
+      },
+      {
+        "table": "RestrictedToken",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user",
+        "after": [
+          "OAuthRefreshToken"
+        ]
+      },
+      {
+        "table": "Session",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "Token",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "UserNotificationPreferences",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "UtmTemplate",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "decide",
+        "why": "not sure. Choose delete, anonymize or keep"
+      },
+      {
+        "table": "Webhook",
+        "link": "installationId",
+        "linkKind": "path",
+        "via": [
+          "InstalledIntegration.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to InstalledIntegration rows, which are deleted",
+        "after": [
+          "FolderWebhook",
+          "LinkWebhook"
+        ]
+      }
+    ],
+    "warnings": [
+      "Personal data with no link to User, so Sandprint cannot erase it yet: ProjectInvite (email)"
+    ]
+  }
+}

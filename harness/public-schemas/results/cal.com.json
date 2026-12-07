@@ -1,0 +1,680 @@
+{
+  "repo": "https://github.com/calcom/cal.com",
+  "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+  "license": "MIT",
+  "dir": "packages/prisma",
+  "result": {
+    "orm": "prisma",
+    "users": {
+      "table": "users",
+      "id": "id"
+    },
+    "tables": [
+      {
+        "table": "AccessCode",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)"
+      },
+      {
+        "table": "AccessToken",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "Account",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "Agent",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
+        "after": [
+          "CalAiPhoneNumber"
+        ]
+      },
+      {
+        "table": "ApiKey",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user",
+        "after": [
+          "RateLimit"
+        ]
+      },
+      {
+        "table": "AssignmentReason",
+        "link": "bookingId",
+        "linkKind": "path",
+        "via": [
+          "Booking.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Booking rows, which are deleted"
+      },
+      {
+        "table": "Attendee",
+        "link": "bookingId",
+        "linkKind": "path",
+        "via": [
+          "Booking.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Booking rows, which are deleted",
+        "after": [
+          "BookingSeat"
+        ]
+      },
+      {
+        "table": "AttributeSyncFieldMapping",
+        "link": "integrationAttributeSyncId",
+        "linkKind": "path",
+        "via": [
+          "IntegrationAttributeSync.credentialId",
+          "Credential.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to IntegrationAttributeSync rows, which are deleted"
+      },
+      {
+        "table": "AttributeSyncRule",
+        "link": "integrationAttributeSyncId",
+        "linkKind": "path",
+        "via": [
+          "IntegrationAttributeSync.credentialId",
+          "Credential.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to IntegrationAttributeSync rows, which are deleted"
+      },
+      {
+        "table": "AttributeToUser",
+        "link": "createdById",
+        "linkKind": "foreignKey",
+        "action": "keep",
+        "why": "shared record the user only created. Kept, and the user reference is removed",
+        "strip": [
+          "memberId"
+        ]
+      },
+      {
+        "table": "Availability",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)"
+      },
+      {
+        "table": "avatars",
+        "link": "userId",
+        "linkKind": "name",
+        "action": "decide",
+        "why": "not sure. Choose delete, anonymize or keep"
+      },
+      {
+        "table": "Booking",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
+        "after": [
+          "AssignmentReason",
+          "Attendee",
+          "BookingInternalNote",
+          "BookingReference",
+          "BookingReport",
+          "BookingSeat",
+          "CreditExpenseLog",
+          "InstantMeetingToken",
+          "Payment",
+          "Tracking",
+          "WebhookScheduledTriggers",
+          "WrongAssignmentReport"
+        ]
+      },
+      {
+        "table": "BookingDenormalized",
+        "link": "userId",
+        "linkKind": "name",
+        "action": "decide",
+        "why": "not sure. Choose delete, anonymize or keep"
+      },
+      {
+        "table": "BookingInternalNote",
+        "link": "createdById",
+        "linkKind": "foreignKey",
+        "action": "keep",
+        "why": "shared record the user only created. Kept, and the user reference is removed",
+        "strip": [
+          "bookingId"
+        ]
+      },
+      {
+        "table": "BookingReference",
+        "link": "bookingId",
+        "linkKind": "path",
+        "via": [
+          "Booking.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Booking rows, which are deleted"
+      },
+      {
+        "table": "BookingReport",
+        "link": "reportedById",
+        "linkKind": "foreignKey",
+        "action": "keep",
+        "why": "shared record the user only created. Kept, and the user reference is removed",
+        "strip": [
+          "bookerEmail",
+          "bookingUid"
+        ]
+      },
+      {
+        "table": "BookingSeat",
+        "link": "bookingId",
+        "linkKind": "path",
+        "via": [
+          "Booking.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Booking rows, which are deleted"
+      },
+      {
+        "table": "CalAiPhoneNumber",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)"
+      },
+      {
+        "table": "CalendarCache",
+        "link": "userId",
+        "linkKind": "name",
+        "action": "decide",
+        "why": "not sure. Choose delete, anonymize or keep"
+      },
+      {
+        "table": "CalendarCacheEvent",
+        "link": "selectedCalendarId",
+        "linkKind": "path",
+        "via": [
+          "SelectedCalendar.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to SelectedCalendar rows, which are deleted"
+      },
+      {
+        "table": "CalVideoSettings",
+        "link": "eventTypeId",
+        "linkKind": "path",
+        "via": [
+          "EventType.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to EventType rows, which are deleted"
+      },
+      {
+        "table": "Credential",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user",
+        "after": [
+          "BookingReference",
+          "CalendarCache",
+          "DestinationCalendar",
+          "HostLocation",
+          "IntegrationAttributeSync",
+          "SelectedCalendar"
+        ]
+      },
+      {
+        "table": "CreditBalance",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
+        "after": [
+          "CreditExpenseLog",
+          "CreditPurchaseLog"
+        ]
+      },
+      {
+        "table": "CreditExpenseLog",
+        "link": "creditBalanceId",
+        "linkKind": "path",
+        "via": [
+          "CreditBalance.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to CreditBalance rows, which are deleted"
+      },
+      {
+        "table": "CreditPurchaseLog",
+        "link": "creditBalanceId",
+        "linkKind": "path",
+        "via": [
+          "CreditBalance.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to CreditBalance rows, which are deleted"
+      },
+      {
+        "table": "DestinationCalendar",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
+        "after": [
+          "Booking"
+        ]
+      },
+      {
+        "table": "EventType",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
+        "after": [
+          "Availability",
+          "Booking",
+          "CalVideoSettings",
+          "DestinationCalendar",
+          "EventTypeCustomInput",
+          "EventTypeTranslation",
+          "HashedLink",
+          "Host",
+          "HostGroup",
+          "SelectedCalendar",
+          "Webhook"
+        ]
+      },
+      {
+        "table": "EventTypeCustomInput",
+        "link": "eventTypeId",
+        "linkKind": "path",
+        "via": [
+          "EventType.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to EventType rows, which are deleted"
+      },
+      {
+        "table": "EventTypeTranslation",
+        "link": "createdBy",
+        "linkKind": "foreignKey",
+        "action": "keep",
+        "why": "audit trail, usually kept for security or legal reasons. Confirm retention",
+        "strip": [
+          "eventTypeId"
+        ],
+        "keepLink": true
+      },
+      {
+        "table": "Feature",
+        "link": "updatedBy",
+        "linkKind": "name",
+        "action": "keep",
+        "why": "shared record the user only created. Kept, and the user reference is removed"
+      },
+      {
+        "table": "Feedback",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)"
+      },
+      {
+        "table": "FilterSegment",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
+        "after": [
+          "UserFilterSegmentPreference"
+        ]
+      },
+      {
+        "table": "HashedLink",
+        "link": "eventTypeId",
+        "linkKind": "path",
+        "via": [
+          "EventType.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to EventType rows, which are deleted"
+      },
+      {
+        "table": "Host",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
+        "after": [
+          "HostLocation"
+        ]
+      },
+      {
+        "table": "HostGroup",
+        "link": "eventTypeId",
+        "linkKind": "path",
+        "via": [
+          "EventType.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to EventType rows, which are deleted",
+        "after": [
+          "Host"
+        ]
+      },
+      {
+        "table": "HostLocation",
+        "link": "userId",
+        "linkKind": "path",
+        "via": [
+          "Host.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Host rows, which are deleted"
+      },
+      {
+        "table": "InstantMeetingToken",
+        "link": "bookingId",
+        "linkKind": "path",
+        "via": [
+          "Booking.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Booking rows, which are deleted"
+      },
+      {
+        "table": "IntegrationAttributeSync",
+        "link": "credentialId",
+        "linkKind": "path",
+        "via": [
+          "Credential.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Credential rows, which are deleted",
+        "after": [
+          "AttributeSyncFieldMapping",
+          "AttributeSyncRule"
+        ]
+      },
+      {
+        "table": "Membership",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "the user's own reactions, roles or memberships",
+        "after": [
+          "AttributeToUser",
+          "Host"
+        ]
+      },
+      {
+        "table": "NotificationsSubscriptions",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "OAuthClient",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user",
+        "after": [
+          "AccessCode"
+        ]
+      },
+      {
+        "table": "OrganizationOnboarding",
+        "link": "createdById",
+        "linkKind": "foreignKey",
+        "action": "keep",
+        "why": "shared record the user only created. Kept, and the user reference is removed",
+        "strip": [
+          "orgOwnerEmail"
+        ]
+      },
+      {
+        "table": "OutOfOfficeEntry",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)"
+      },
+      {
+        "table": "OutOfOfficeReason",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
+        "after": [
+          "OutOfOfficeEntry"
+        ]
+      },
+      {
+        "table": "Payment",
+        "link": "bookingId",
+        "linkKind": "path",
+        "via": [
+          "Booking.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Booking rows, which are deleted"
+      },
+      {
+        "table": "PlatformAuthorizationToken",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "Profile",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user",
+        "after": [
+          "EventType"
+        ]
+      },
+      {
+        "table": "RateLimit",
+        "link": "apiKeyId",
+        "linkKind": "path",
+        "via": [
+          "ApiKey.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to ApiKey rows, which are deleted"
+      },
+      {
+        "table": "RefreshToken",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "Schedule",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
+        "after": [
+          "Availability",
+          "EventType",
+          "Host"
+        ]
+      },
+      {
+        "table": "SeatChangeLog",
+        "link": "userId",
+        "linkKind": "name",
+        "action": "keep",
+        "why": "audit trail or history, usually kept for security or legal reasons. Confirm retention",
+        "keepLink": true
+      },
+      {
+        "table": "SecondaryEmail",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
+        "after": [
+          "EventType",
+          "VerificationToken"
+        ]
+      },
+      {
+        "table": "SelectedCalendar",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
+        "after": [
+          "CalendarCacheEvent"
+        ]
+      },
+      {
+        "table": "SelectedSlots",
+        "link": "userId",
+        "linkKind": "name",
+        "action": "decide",
+        "why": "not sure. Choose delete, anonymize or keep"
+      },
+      {
+        "table": "Session",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "Tracking",
+        "link": "bookingId",
+        "linkKind": "path",
+        "via": [
+          "Booking.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Booking rows, which are deleted"
+      },
+      {
+        "table": "TravelSchedule",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)"
+      },
+      {
+        "table": "UserFeatures",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "the user's own data, named after users"
+      },
+      {
+        "table": "UserFilterSegmentPreference",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "UserHolidaySettings",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "UserPassword",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "the user's own data, named after users"
+      },
+      {
+        "table": "VerificationToken",
+        "link": "secondaryEmailId",
+        "linkKind": "path",
+        "via": [
+          "SecondaryEmail.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to SecondaryEmail rows, which are deleted"
+      },
+      {
+        "table": "VerifiedEmail",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)"
+      },
+      {
+        "table": "VerifiedNumber",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)"
+      },
+      {
+        "table": "Webhook",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
+        "after": [
+          "WebhookScheduledTriggers"
+        ]
+      },
+      {
+        "table": "WebhookScheduledTriggers",
+        "link": "webhookId",
+        "linkKind": "path",
+        "via": [
+          "Webhook.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Webhook rows, which are deleted"
+      },
+      {
+        "table": "WrongAssignmentReport",
+        "link": "reportedById",
+        "linkKind": "foreignKey",
+        "action": "keep",
+        "why": "shared record the user only created. Kept, and the user reference is removed",
+        "strip": [
+          "bookingUid"
+        ]
+      }
+    ],
+    "warnings": [
+      "AttributeToUser: links to users in more than one column. Sandprint uses \"createdById\". Check updatedById",
+      "Booking: links to users in more than one column. Sandprint uses \"userId\". Check reassignById",
+      "EventTypeTranslation: links to users in more than one column. Sandprint uses \"createdBy\". Check updatedBy",
+      "OutOfOfficeEntry: links to users in more than one column. Sandprint uses \"userId\". Check toUserId",
+      "Personal data with no link to users, so Sandprint cannot erase it yet: VideoCallGuest (email, name); OrganizationSettings (orgAutoAcceptEmail); ResetPasswordRequest (email); PlatformOAuthClient (name); AuditActor (email, phone)",
+      "WrongAssignmentReport: links to users in more than one column. Sandprint uses \"reportedById\". Check reviewedById",
+      "updatedBy has no foreign key on Feature. Sandprint guessed it holds a users id. Confirm, or remove those rules",
+      "userId has no foreign key on SelectedSlots, BookingDenormalized, CalendarCache, avatars, SeatChangeLog. Sandprint guessed it holds a users id. Confirm, or remove those rules",
+      "users.movedToProfileId points to one Profile row per user. If that row belongs to the user, Sandprint cannot erase it yet. Delete it in your app, or keep it on purpose"
+    ]
+  }
+}

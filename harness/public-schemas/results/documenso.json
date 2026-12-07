@@ -1,0 +1,296 @@
+{
+  "repo": "https://github.com/documenso/documenso",
+  "commit": "17e302a100de3316c796c695c25382371cd573c2",
+  "license": "AGPL-3.0",
+  "dir": "packages/prisma",
+  "result": {
+    "orm": "prisma",
+    "users": {
+      "table": "User",
+      "id": "id"
+    },
+    "tables": [
+      {
+        "table": "Account",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "AdminRuleMatch",
+        "link": "actorUserId",
+        "linkKind": "foreignKey",
+        "action": "decide",
+        "why": "not sure. Choose delete, anonymize or keep"
+      },
+      {
+        "table": "AdminTag",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)"
+      },
+      {
+        "table": "ApiToken",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "CscCredential",
+        "link": "recipientId",
+        "linkKind": "path",
+        "via": [
+          "Recipient.envelopeId",
+          "Envelope.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Recipient rows, which are deleted"
+      },
+      {
+        "table": "CscSession",
+        "link": "recipientId",
+        "linkKind": "path",
+        "via": [
+          "Recipient.envelopeId",
+          "Envelope.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Recipient rows, which are deleted"
+      },
+      {
+        "table": "DocumentAuditLog",
+        "link": "userId",
+        "linkKind": "name",
+        "action": "keep",
+        "why": "audit trail or history, usually kept for security or legal reasons. Confirm retention",
+        "strip": [
+          "envelopeId"
+        ],
+        "keepLink": true
+      },
+      {
+        "table": "DocumentShareLink",
+        "link": "envelopeId",
+        "linkKind": "path",
+        "via": [
+          "Envelope.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Envelope rows, which are deleted"
+      },
+      {
+        "table": "Envelope",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
+        "after": [
+          "DocumentAuditLog",
+          "DocumentShareLink",
+          "EnvelopeAttachment",
+          "EnvelopeContent",
+          "EnvelopeItem",
+          "Field",
+          "Recipient",
+          "TemplateDirectLink"
+        ]
+      },
+      {
+        "table": "EnvelopeAttachment",
+        "link": "envelopeId",
+        "linkKind": "path",
+        "via": [
+          "Envelope.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Envelope rows, which are deleted"
+      },
+      {
+        "table": "EnvelopeContent",
+        "link": "envelopeId",
+        "linkKind": "path",
+        "via": [
+          "Envelope.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Envelope rows, which are deleted"
+      },
+      {
+        "table": "EnvelopeItem",
+        "link": "envelopeId",
+        "linkKind": "path",
+        "via": [
+          "Envelope.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Envelope rows, which are deleted",
+        "after": [
+          "EnvelopeContent",
+          "Field"
+        ]
+      },
+      {
+        "table": "Field",
+        "link": "envelopeId",
+        "linkKind": "path",
+        "via": [
+          "Envelope.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Envelope rows, which are deleted",
+        "after": [
+          "Signature"
+        ]
+      },
+      {
+        "table": "Folder",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
+        "after": [
+          "Envelope"
+        ]
+      },
+      {
+        "table": "Organisation",
+        "link": "ownerUserId",
+        "linkKind": "foreignKey",
+        "action": "transferOrDelete",
+        "why": "shared space owned by the user. Decide who takes it over",
+        "after": [
+          "AdminTag",
+          "OrganisationMember"
+        ]
+      },
+      {
+        "table": "OrganisationGroupMember",
+        "link": "organisationMemberId",
+        "linkKind": "path",
+        "via": [
+          "OrganisationMember.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to OrganisationMember rows, which are deleted"
+      },
+      {
+        "table": "OrganisationMember",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "the user's membership in other rows",
+        "after": [
+          "OrganisationGroupMember"
+        ]
+      },
+      {
+        "table": "Passkey",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "PasswordResetToken",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "Recipient",
+        "link": "envelopeId",
+        "linkKind": "path",
+        "via": [
+          "Envelope.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Envelope rows, which are deleted",
+        "after": [
+          "CscCredential",
+          "CscSession",
+          "Field",
+          "Signature"
+        ]
+      },
+      {
+        "table": "Session",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "Signature",
+        "link": "recipientId",
+        "linkKind": "path",
+        "via": [
+          "Recipient.envelopeId",
+          "Envelope.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Recipient rows, which are deleted"
+      },
+      {
+        "table": "SiteSettings",
+        "link": "lastModifiedByUserId",
+        "linkKind": "foreignKey",
+        "action": "keep",
+        "why": "shared record the user only created. Kept, and the user reference is removed"
+      },
+      {
+        "table": "TemplateDirectLink",
+        "link": "envelopeId",
+        "linkKind": "path",
+        "via": [
+          "Envelope.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Envelope rows, which are deleted"
+      },
+      {
+        "table": "UserSecurityAuditLog",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "keep",
+        "why": "audit trail or history, usually kept for security or legal reasons. Confirm retention",
+        "keepLink": true
+      },
+      {
+        "table": "VerificationToken",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "Webhook",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
+        "after": [
+          "WebhookCall"
+        ]
+      },
+      {
+        "table": "WebhookCall",
+        "link": "webhookId",
+        "linkKind": "path",
+        "via": [
+          "Webhook.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to Webhook rows, which are deleted"
+      }
+    ],
+    "warnings": [
+      "AdminTag: links to User in more than one column. Sandprint uses \"userId\". Check createdByUserId",
+      "Personal data with no link to User, so Sandprint cannot erase it yet: TeamEmail (email); TeamEmailVerification (email); EmailTransport (fromAddress)",
+      "userId has no foreign key on DocumentAuditLog. Sandprint guessed it holds a User id. Confirm, or remove those rules"
+    ]
+  }
+}

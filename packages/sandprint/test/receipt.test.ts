@@ -33,3 +33,12 @@ describe("receipts", () => {
     expect(JSON.stringify(receipt)).not.toContain("user_1");
   });
 });
+
+describe("version", () => {
+  it("matches package.json, so receipts show the real version", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { VERSION } = await import("../src/index.js");
+    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+    expect(VERSION).toBe(pkg.version);
+  });
+});

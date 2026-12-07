@@ -183,6 +183,7 @@ npx sandprint init
 Sandprint finds your schema, reads every table, and writes `sandprint.config.ts`:
 
 - Drizzle: through `drizzle.config.ts`
+- Prisma: through `prisma.config.ts`, the `prisma.schema` field in `package.json`, or `prisma/schema.prisma`. A folder of `.prisma` files works too. It reads the schema file only, so it needs no database and no generated client.
 - TypeORM: through your `DataSource` file, found from the `typeorm -d <path>` script in `package.json` or common paths. A file that exports DataSource options, like a NestJS `ormconfig`, works too. It reads entity metadata without connecting to your database or loading migrations.
 
 It detects:
@@ -203,11 +204,12 @@ It also warns about tables with personal data but no link to users, data linked 
 Options:
 
 ```bash
-npx sandprint init --orm typeorm                 # force drizzle or typeorm
+npx sandprint init --orm typeorm                 # force drizzle, prisma or typeorm
 npx sandprint init --schema ./src/db/schema.ts   # Drizzle schema file or folder, repeatable
+npx sandprint init --schema ./db/schema.prisma   # Prisma schema file or folder
 npx sandprint init --data-source ./src/data-source.ts   # TypeORM DataSource file
 npx sandprint init --users accounts              # name of your users table
-npx sandprint init --db ./src/db/index.ts        # file that exports your db or DataSource
+npx sandprint init --db ./src/db/index.ts        # file that exports your db, Prisma client or DataSource
 npx sandprint init --db-export database          # name of that export
 npx sandprint init --print                       # show the config without writing it
 npx sandprint init --json                        # show the analysis as JSON
@@ -360,7 +362,29 @@ messages: { link: path(link("Message", "chat"), link("Chat", "user")), action: "
 chats: { link: link("Chat", "user"), action: "delete", after: ["messages"] },
 ```
 
-With Prisma, write the chain as one field: `link("Message", "chat.userId")`.
+## Use with Prisma
+
+```ts
+import { defineSandprint } from "sandprint";
+import { prismaAdapter, link } from "sandprint/prisma";
+import { prisma } from "./lib/prisma";
+
+export const sandprint = defineSandprint({
+  db: prismaAdapter(prisma),
+  user: { link: link("User", "id") },
+  tables: {
+    Session: { link: link("Session", "userId"), action: "delete" },
+    Message: { link: link("Message", "chat.userId"), action: "delete" },
+    Chat: { link: link("Chat", "userId"), action: "delete", after: ["Message"] },
+  },
+  receipts: {
+    privateKey: process.env.SANDPRINT_PRIVATE_KEY!,
+    salt: process.env.SANDPRINT_SALT!,
+  },
+});
+```
+
+`link()` takes the model name and a field. For tables linked through another table, write the chain of relation fields with dots, like `"chat.userId"`. Prisma follows it with a relation filter.
 
 ## Use with better-auth
 

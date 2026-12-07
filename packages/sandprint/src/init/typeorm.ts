@@ -40,7 +40,12 @@ export function typeormModel(metadatas: EntityMetadata[]): ModelTable[] {
       ref: main.name,
       dbName: main.tableName,
       junction: main.tableType === "junction",
-      columns: main.columns.map((c) => ({ key: propertyOf(c, main), dbName: c.databaseName, primary: c.isPrimary && main.tableType !== "junction" })),
+      columns: main.columns.map((c) => ({
+        key: propertyOf(c, main),
+        dbName: c.databaseName,
+        primary: c.isPrimary && main.tableType !== "junction",
+        boolean: c.type === Boolean || c.type === "boolean" || c.type === "bool",
+      })),
       foreignKeys: [],
     };
     owners.set(table, main);

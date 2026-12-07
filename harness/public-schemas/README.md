@@ -30,9 +30,10 @@ Add an entry to `targets.json`:
 |---|---|
 | `name` | Result file name |
 | `repo`, `commit`, `license` | GitHub repo, pinned commit, license |
-| `orm` | `drizzle` or `typeorm` |
+| `orm` | `drizzle`, `prisma` or `typeorm` |
 | `dir` | Folder inside the repo to run in. Default: the repo root |
-| `setup` | Shell steps run once in `dir`. Install with `--ignore-scripts` |
+| `setup` | Shell steps run once in `dir`. Install with `--ignore-scripts`. Prisma projects need none |
+| `sparse` | Paths to check out, when only a few files are needed, like a Prisma schema |
 | `env`, `node` | Extra environment variables and Node flags for `init` |
 | `args` | Arguments for `sandprint init` |
 

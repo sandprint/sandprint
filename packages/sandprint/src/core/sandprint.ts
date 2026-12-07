@@ -13,7 +13,7 @@ import type {
   ServiceResult,
 } from "./types.js";
 
-export const VERSION = "0.0.1";
+export const VERSION = "0.0.3";
 
 export class UserNotFoundError extends Error {
   constructor(userId: string) {

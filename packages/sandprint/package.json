@@ -1,6 +1,6 @@
 {
   "name": "sandprint",
-  "version": "0.0.1",
+  "version": "0.0.3",
   "description": "Remove a user's digital footprint from your app. Every table, every service, with proof.",
   "license": "MIT",
   "author": "Belayneh Getachew",

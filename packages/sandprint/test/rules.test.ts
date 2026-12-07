@@ -32,6 +32,7 @@ const billLines = pgTable("bill_lines", { id: text("id").primaryKey(), billId: t
 const newsletterSubscriptions = pgTable("newsletter_subscriptions", { id: text("id").primaryKey(), memberId: text("member_id").references(() => members.id) });
 const teams = pgTable("teams", { id: text("id").primaryKey(), ownerId: text("owner_id").references(() => members.id) });
 const teamDocs = pgTable("team_docs", { id: text("id").primaryKey(), teamId: text("team_id").references(() => teams.id) });
+const flags = pgTable("flags", { id: text("id").primaryKey(), reportedById: text("reported_by_id").references(() => members.id) });
 const tickets = pgTable("tickets", { id: text("id").primaryKey(), closedByMemberId: text("closed_by_member_id").references(() => members.id), summary: text("summary") });
 
 const analysis = analyzeSchema([
@@ -39,7 +40,7 @@ const analysis = analyzeSchema([
     importPath: "./schema",
     module: {
       members, pictures, journals, entries, recipes, steps, ratings, grants, changeTrail, clubs, clubMembers,
-      planSubscriptions, bills, billLines, newsletterSubscriptions, tickets, teams, teamDocs,
+      planSubscriptions, bills, billLines, newsletterSubscriptions, tickets, flags, teams, teamDocs,
     },
   },
 ]);
@@ -67,6 +68,7 @@ describe("init rules", () => {
 
   it("keeps rows that someone closed, resolved or approved", () => {
     expect(rule("tickets")).toMatchObject({ action: "keep", linkColumn: "closedByMemberId" });
+    expect(rule("flags")).toMatchObject({ action: "keep", linkColumn: "reportedById" });
   });
 
   it("deletes the user's memberships and tables named after the users table", () => {

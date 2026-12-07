@@ -4,11 +4,14 @@ import type { DataSource } from "typeorm";
 import { findSchemaPaths, importPath, loadModule, loadSchemas, toSources } from "./load.js";
 import type { Analysis } from "./model.js";
 import { renderConfig, reviewItems } from "./render.js";
+import { analyzePrisma, findPrismaSchema, readPrismaSchema } from "./prisma.js";
 import { analyzeTypeOrm, findDataSourcePath, loadMetadatas, pickDataSource } from "./typeorm.js";
+
+export type Orm = "drizzle" | "typeorm" | "prisma";
 
 export interface InitOptions {
   cwd: string;
-  orm?: "drizzle" | "typeorm";
+  orm?: Orm;
   schema?: string[];
   dataSource?: string;
   users?: string;
@@ -20,7 +23,7 @@ export interface InitOptions {
 }
 
 export interface InitResult {
-  orm: "drizzle" | "typeorm";
+  orm: Orm;
   analysis: Analysis;
   config: string;
   outFile: string;
@@ -29,13 +32,15 @@ export interface InitResult {
 
 const DRIZZLE_CONFIGS = ["drizzle.config.ts", "drizzle.config.mts", "drizzle.config.js", "drizzle.config.mjs"];
 
-function detectOrm(options: Pick<InitOptions, "cwd" | "orm" | "schema" | "dataSource">): "drizzle" | "typeorm" {
+function detectOrm(options: Pick<InitOptions, "cwd" | "orm" | "schema" | "dataSource">): Orm {
   if (options.orm) return options.orm;
+  if (options.schema?.some((p) => p.endsWith(".prisma"))) return "prisma";
   if (options.schema?.length) return "drizzle";
   if (options.dataSource) return "typeorm";
   if (DRIZZLE_CONFIGS.some((f) => existsSync(join(options.cwd, f)))) return "drizzle";
+  if (findPrismaSchema(options.cwd)) return "prisma";
   if (findDataSourcePath(options.cwd)) return "typeorm";
-  throw new Error("Sandprint: no drizzle.config or TypeORM data source found. Pass --schema <path> (Drizzle) or --data-source <path> (TypeORM)");
+  throw new Error("Sandprint: no drizzle.config, Prisma schema or TypeORM data source found. Pass --schema <path> (Drizzle or Prisma) or --data-source <path> (TypeORM)");
 }
 
 export type ProjectOptions = Pick<InitOptions, "cwd" | "orm" | "schema" | "dataSource" | "users">;
@@ -63,9 +68,20 @@ async function analyzeTypeOrmProject(options: ProjectOptions) {
   return { path, picked, analysis: analyzeTypeOrm(await loadMetadatas(dataSource), { usersTable: options.users }) };
 }
 
-export async function analyzeProject(options: ProjectOptions): Promise<{ orm: "drizzle" | "typeorm"; analysis: Analysis }> {
+function analyzePrismaProject(options: ProjectOptions) {
+  const path = findPrismaSchema(options.cwd, options.schema);
+  if (!path) throw new Error("Sandprint: Prisma schema not found. Pass it with --schema ./prisma/schema.prisma");
+  return { path, analysis: analyzePrisma(readPrismaSchema(path), { usersTable: options.users }) };
+}
+
+export async function analyzeProject(options: ProjectOptions): Promise<{ orm: Orm; analysis: Analysis }> {
   const orm = detectOrm(options);
-  const { analysis } = orm === "typeorm" ? await analyzeTypeOrmProject(options) : await analyzeDrizzleProject(options, join(options.cwd, "sandprint.config.ts"));
+  const { analysis } =
+    orm === "typeorm"
+      ? await analyzeTypeOrmProject(options)
+      : orm === "prisma"
+        ? analyzePrismaProject(options)
+        : await analyzeDrizzleProject(options, join(options.cwd, "sandprint.config.ts"));
   return { orm, analysis };
 }
 
@@ -114,13 +130,24 @@ async function initTypeOrm(options: InitOptions, outFile: string): Promise<{ ana
   return { analysis, config };
 }
 
+function initPrisma(options: InitOptions, outFile: string): { analysis: Analysis; config: string } {
+  const { analysis } = analyzePrismaProject(options);
+  const config = renderConfig(analysis, {
+    orm: "prisma",
+    dbImport: options.db ? importPath(outFile, resolve(options.cwd, options.db)) : "./db",
+    dbExport: options.dbExport,
+  });
+  return { analysis, config };
+}
+
 export async function runInit(options: InitOptions): Promise<InitResult> {
   const outFile = resolve(options.cwd, options.out ?? "sandprint.config.ts");
   if (!options.print && !options.force && existsSync(outFile)) {
     throw new Error(`Sandprint: ${outFile} already exists. Use --force to replace it`);
   }
   const orm = detectOrm(options);
-  const { analysis, config } = orm === "typeorm" ? await initTypeOrm(options, outFile) : await initDrizzle(options, outFile);
+  const { analysis, config } =
+    orm === "typeorm" ? await initTypeOrm(options, outFile) : orm === "prisma" ? initPrisma(options, outFile) : await initDrizzle(options, outFile);
   if (!options.print) writeFileSync(outFile, config);
   return { orm, analysis, config, outFile, written: !options.print };
 }
