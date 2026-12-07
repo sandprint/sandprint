@@ -82,6 +82,9 @@ export interface SandprintConfig<L> {
   };
   retries?: number;
   fetch?: typeof fetch;
+  check?: {
+    ignore?: Record<string, string>;
+  };
 }
 
 export interface PlanItem {

@@ -32,7 +32,9 @@ export interface AnalyzedTable {
   ref: string;
   dbName: string;
   linkColumn: string;
-  linkKind: "foreignKey" | "name";
+  linkKind: "foreignKey" | "name" | "path";
+  via?: { source: number; ref: string; dbName: string; column: string }[];
+  linkOnDelete?: OnDelete;
   action: SuggestedAction;
   why: string;
   fields?: Record<string, string | null>;
@@ -41,10 +43,18 @@ export interface AnalyzedTable {
   after: string[];
 }
 
+export interface SchemaTable {
+  ref: string;
+  dbName: string;
+  columns: string[];
+  personal: string[];
+}
+
 export interface Analysis {
   users: { source: number; ref: string; dbName: string; idColumn: string };
   tables: AnalyzedTable[];
   warnings: string[];
+  schema: SchemaTable[];
 }
 
 export interface AnalyzeOptions {
@@ -60,6 +70,7 @@ const OWNER_LINK = /^(user|author|owner|creator|member|account|customer)(_?id)?$
 const AUDIT_LINK = /^(created|updated|modified|last_?modified|deleted|approved|reviewed|archived|resolved|closed|completed|submitted|published|invited|requested|rejected|cancell?ed|uploaded|verified)_?by(_?[a-z]+?)?(_?id)?$/i;
 const AUDIT_TABLE = /audit|log|event|history|activity|trail/i;
 const AUDIT_ONLY = /audit|(^|_)logs?$|trail|(^|_)history$/i;
+const MAX_PATH = 3;
 const BILLING_PARENT = /subscription|plan|license|seat/i;
 const FINANCIAL = /(^|[_\s])bills?($|[_\s])|invoice|payment|order|purchase|sale|transaction|receipt|charge|refund|billing|ledger|tax|payout/i;
 const AUTH_AND_PRIVATE = /session|account|token|verification|api_?key|passkey|authenticator|webauthn|credential|oauth|identit|two_?factor|mfa|recovery|challenge|otp|device|notification|preference|setting|config|profile|address|draft|bookmark|favorite|search|cart|basket|wishlist/i;
@@ -240,24 +251,80 @@ export function analyzeModel(tables: ModelTable[], options: AnalyzeOptions = {})
   const result = new Map<ModelTable, AnalyzedTable>(
     linked.map(({ table, linkKey, linkKind, onDelete }) => [
       table,
-      { source: table.source, key: keyOf(table), ref: table.ref, dbName: table.dbName, linkColumn: linkKey, linkKind, after: [], ...suggest(table, linkKey, { users, onDelete, billingParent: billingParents.has(table) && BILLING_PARENT.test(tableWords(table).join(" ")) }) },
+      { source: table.source, key: keyOf(table), ref: table.ref, dbName: table.dbName, linkColumn: linkKey, linkKind, linkOnDelete: onDelete, after: [], ...suggest(table, linkKey, { users, onDelete, billingParent: billingParents.has(table) && BILLING_PARENT.test(tableWords(table).join(" ")) }) },
     ]),
   );
   const removesRows = (t: AnalyzedTable) => t.action === "delete" || t.action === "transferOrDelete" || t.action === "decide";
   const blockers = new Map<string, string[]>();
   const handledByDb = (fk: ModelForeignKey) => fk.onDelete === "cascade" || fk.onDelete === "set null";
+  const followable = (t: AnalyzedTable) => t.action !== "transferOrDelete";
 
-  for (const { table: child } of linked) {
-    const childRule = result.get(child)!;
+  let frontier = new Set(result.keys());
+  for (let depth = 0; depth < MAX_PATH && frontier.size > 0; depth++) {
+    const next = new Set<ModelTable>();
+    for (const table of tables) {
+      if (table === users || result.has(table)) continue;
+      const options = table.foreignKeys.filter((fk) => fk.target !== table && fk.onDelete !== "set null" && frontier.has(fk.target) && followable(result.get(fk.target)!));
+      const rank = (f: ModelForeignKey) => ["delete", "decide"].indexOf(result.get(f.target)!.action) + 1 || 3;
+      const fk = [...options].sort((a, b) => rank(a) - rank(b))[0];
+      if (!fk) continue;
+      const parent = result.get(fk.target)!;
+      let suggestion: ReturnType<typeof suggest>;
+      if (parent.action === "delete") {
+        suggestion = { action: "delete", why: `belongs to ${parent.dbName} rows, which are deleted` };
+      } else if (parent.action === "decide") {
+        suggestion = { action: "decide", why: `belongs to ${parent.dbName} rows. If you delete those, delete these too` };
+      } else {
+        if (!table.columns.some((c) => isPersonal(c, table))) continue;
+        suggestion = suggest(table, fk.columnKey, { users, billingParent: false });
+        delete suggestion.keepLink;
+      }
+      result.set(table, {
+        source: table.source,
+        key: keyOf(table),
+        ref: table.ref,
+        dbName: table.dbName,
+        linkColumn: fk.columnKey,
+        linkKind: "path",
+        linkOnDelete: fk.onDelete,
+        via: [{ source: parent.source, ref: parent.ref, dbName: parent.dbName, column: parent.linkColumn }, ...(parent.via ?? [])],
+        after: [],
+        ...suggestion,
+      });
+      if (!parent.after.includes(keyOf(table))) parent.after.push(keyOf(table));
+      next.add(table);
+    }
+    frontier = next;
+  }
+
+  const byKey = new Map([...result.values()].map((t) => [t.key, t]));
+  const runsBefore = (first: AnalyzedTable, second: AnalyzedTable): boolean => {
+    const seen = new Set<string>();
+    const stack = [...second.after];
+    while (stack.length > 0) {
+      const key = stack.pop()!;
+      if (key === first.key) return true;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      stack.push(...(byKey.get(key)?.after ?? []));
+    }
+    return false;
+  };
+  const loops = new Set<string>();
+
+  for (const [child, childRule] of result) {
     for (const fk of child.foreignKeys) {
       const parent = result.get(fk.target);
       if (!parent || fk.target === child || !removesRows(parent)) continue;
+      if (runsBefore(parent, childRule)) {
+        if (!handledByDb(fk)) loops.add(`${child.dbName}.${fk.columnKey}`);
+        continue;
+      }
       if (!parent.after.includes(childRule.key)) parent.after.push(childRule.key);
       if ((childRule.action === "keep" || childRule.action === "anonymize") && fk.columnKey !== childRule.linkColumn) {
         childRule.strip = [...new Set([...(childRule.strip ?? []), fk.columnKey])];
         if (childRule.action === "anonymize") childRule.fields = { ...childRule.fields, [fk.columnKey]: null };
       }
-      if (!handledByDb(fk)) group(blockers, fk.target.dbName, `${child.dbName}.${fk.columnKey}`);
     }
   }
   for (const table of tables) {
@@ -273,9 +340,16 @@ export function analyzeModel(tables: ModelTable[], options: AnalyzeOptions = {})
     );
   }
 
+  if (loops.size > 0) {
+    warnings.push(
+      `Tables point to each other, so one side must be cleared first: ${[...loops].join(", ")}. Use ON DELETE SET NULL or CASCADE on those foreign keys, or deletion can fail`,
+    );
+  }
+
   const noLink: string[] = [];
   const throughParent: string[] = [];
   for (const { table, columns } of unlinkedPersonal) {
+    if (result.has(table)) continue;
     const label = `${table.dbName} (${columns.join(", ")})`;
     const parents = table.foreignKeys.filter((fk) => result.has(fk.target));
     if (parents.length === 0) noLink.push(label);
@@ -287,7 +361,7 @@ export function analyzeModel(tables: ModelTable[], options: AnalyzeOptions = {})
     warnings.push(`Personal data with no link to ${users.dbName}, so Sandprint cannot erase it yet: ${noLink.join("; ")}`);
   }
   if (throughParent.length > 0) {
-    warnings.push(`Personal data linked to ${users.dbName} only through another table, which Sandprint cannot follow yet: ${throughParent.join("; ")}`);
+    warnings.push(`Personal data linked to ${users.dbName} only through another table, which init did not follow: ${throughParent.join("; ")}. Add a path() rule if you want them covered`);
   }
 
   for (const rule of result.values()) {
@@ -298,5 +372,11 @@ export function analyzeModel(tables: ModelTable[], options: AnalyzeOptions = {})
   const order = orderTables(Object.fromEntries(list.map((t) => [t.key, { after: t.after }])));
   list.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
 
-  return { users: { source: users.source, ref: users.ref, dbName: users.dbName, idColumn }, tables: list, warnings };
+  const schema = tables.map((t) => ({
+    ref: t.ref,
+    dbName: t.dbName,
+    columns: t.columns.map((c) => c.key),
+    personal: t.columns.filter((c) => isPersonal(c, t)).map((c) => c.key),
+  }));
+  return { users: { source: users.source, ref: users.ref, dbName: users.dbName, idColumn }, tables: list, warnings, schema };
 }

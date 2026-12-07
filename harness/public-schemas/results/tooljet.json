@@ -25,12 +25,28 @@
         "why": "not sure. Choose delete, anonymize or keep"
       },
       {
+        "table": "ai_conversation_messages",
+        "link": "aiConversation",
+        "linkKind": "path",
+        "via": [
+          "ai_conversations.user"
+        ],
+        "action": "delete",
+        "why": "belongs to ai_conversations rows, which are deleted",
+        "after": [
+          "ai_response_votes",
+          "artifacts"
+        ]
+      },
+      {
         "table": "ai_conversations",
         "link": "user",
         "linkKind": "foreignKey",
         "action": "delete",
         "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
         "after": [
+          "ai_conversation_messages",
+          "artifacts",
           "user_llm_provider_changes"
         ]
       },
@@ -40,6 +56,16 @@
         "linkKind": "foreignKey",
         "action": "delete",
         "why": "the user's own reactions, roles or memberships"
+      },
+      {
+        "table": "app_group_permissions",
+        "link": "app",
+        "linkKind": "path",
+        "via": [
+          "apps.user"
+        ],
+        "action": "decide",
+        "why": "belongs to apps rows. If you delete those, delete these too"
       },
       {
         "table": "app_history",
@@ -74,11 +100,24 @@
         "why": "not sure. Choose delete, anonymize or keep",
         "after": [
           "ai_conversations",
+          "app_group_permissions",
           "app_users",
           "app_versions",
+          "folder_apps",
+          "group_apps",
           "threads",
           "user_personal_access_tokens"
         ]
+      },
+      {
+        "table": "artifacts",
+        "link": "conversation",
+        "linkKind": "path",
+        "via": [
+          "ai_conversations.user"
+        ],
+        "action": "delete",
+        "why": "belongs to ai_conversations rows, which are deleted"
       },
       {
         "table": "audit_logs",
@@ -131,6 +170,16 @@
         "why": "private to the user"
       },
       {
+        "table": "folder_apps",
+        "link": "app",
+        "linkKind": "path",
+        "via": [
+          "apps.user"
+        ],
+        "action": "decide",
+        "why": "belongs to apps rows. If you delete those, delete these too"
+      },
+      {
         "table": "folders",
         "link": "creator",
         "linkKind": "foreignKey",
@@ -143,6 +192,16 @@
         "linkKind": "foreignKey",
         "action": "decide",
         "why": "not sure. Choose delete, anonymize or keep"
+      },
+      {
+        "table": "group_apps",
+        "link": "app",
+        "linkKind": "path",
+        "via": [
+          "apps.user"
+        ],
+        "action": "decide",
+        "why": "belongs to apps rows. If you delete those, delete these too"
       },
       {
         "table": "group_users",
@@ -288,7 +347,32 @@
         "action": "keep",
         "why": "shared record the user only created. Kept, and the user reference is removed",
         "strip": [
-          "workflowExecution"
+          "workflowExecution",
+          "executionNode"
+        ]
+      },
+      {
+        "table": "workflow_execution_edges",
+        "link": "workflowExecution",
+        "linkKind": "path",
+        "via": [
+          "workflow_executions.user"
+        ],
+        "action": "decide",
+        "why": "belongs to workflow_executions rows. If you delete those, delete these too"
+      },
+      {
+        "table": "workflow_execution_nodes",
+        "link": "workflowExecution",
+        "linkKind": "path",
+        "via": [
+          "workflow_executions.user"
+        ],
+        "action": "decide",
+        "why": "belongs to workflow_executions rows. If you delete those, delete these too",
+        "after": [
+          "workflow_approval_requests",
+          "workflow_execution_edges"
         ]
       },
       {
@@ -298,20 +382,21 @@
         "action": "decide",
         "why": "not sure. Choose delete, anonymize or keep",
         "after": [
-          "workflow_approval_requests"
+          "workflow_approval_requests",
+          "workflow_execution_edges",
+          "workflow_execution_nodes"
         ]
       }
     ],
     "warnings": [
       "Personal data with no link to users, so Sandprint cannot erase it yet: user_ban_list (email); selfhost_customers (name, email, hostname); selfhost_customer_licenses (email)",
-      "apps rows are deleted, but rows with no rule still point to them (app_versions.app, ai_conversations.app, threads.app, app_group_permissions.app, group_apps.app). Add rules for them, or use ON DELETE CASCADE or SET NULL on those foreign keys, or deletion can fail",
+      "Tables point to each other, so one side must be cleared first: workflow_executions.startNode. Use ON DELETE SET NULL or CASCADE on those foreign keys, or deletion can fail",
       "comments: links to users in more than one column. Sandprint uses \"user\". Check organization",
       "createdBy has no foreign key on organization_git_sync_branches, internal_table_migrations. Sandprint guessed it holds a users id. Confirm, or remove those rules",
       "dist/ormconfig.js exports DataSource options (ormconfig), not a DataSource. The config needs a DataSource: create one from these options and pass it with --db and --db-export",
       "the data source import points to built code (dist/ormconfig.js). Change it to your source file, or pass --db ./src/.../data-source.ts",
       "userId has no foreign key on organization_ai_credit_history, selfhost_customers_ai_credit_history, notification_recipients, datasource_user_token_data, ai_attachments. Sandprint guessed it holds a users id. Confirm, or remove those rules",
-      "users.avatar points to one files row per user. If that row belongs to the user, Sandprint cannot erase it yet. Delete it in your app, or keep it on purpose",
-      "workflow_executions rows are deleted, but rows with no rule still point to them (workflow_approval_requests.workflowExecution, workflow_execution_edges.workflowExecution, workflow_execution_nodes.workflowExecution). Add rules for them, or use ON DELETE CASCADE or SET NULL on those foreign keys, or deletion can fail"
+      "users.avatar points to one files row per user. If that row belongs to the user, Sandprint cannot erase it yet. Delete it in your app, or keep it on purpose"
     ]
   }
 }

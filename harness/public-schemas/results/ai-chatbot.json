@@ -15,7 +15,11 @@
         "link": "userId",
         "linkKind": "foreignKey",
         "action": "decide",
-        "why": "not sure. Choose delete, anonymize or keep"
+        "why": "not sure. Choose delete, anonymize or keep",
+        "after": [
+          "message",
+          "vote"
+        ]
       },
       {
         "table": "Document",
@@ -25,15 +29,36 @@
         "why": "not sure. Choose delete, anonymize or keep"
       },
       {
+        "table": "Message_v2",
+        "link": "chatId",
+        "linkKind": "path",
+        "via": [
+          "Chat.userId"
+        ],
+        "action": "decide",
+        "why": "belongs to Chat rows. If you delete those, delete these too",
+        "after": [
+          "vote"
+        ]
+      },
+      {
         "table": "Suggestion",
         "link": "userId",
         "linkKind": "foreignKey",
         "action": "decide",
         "why": "not sure. Choose delete, anonymize or keep"
+      },
+      {
+        "table": "Vote_v2",
+        "link": "chatId",
+        "linkKind": "path",
+        "via": [
+          "Chat.userId"
+        ],
+        "action": "decide",
+        "why": "belongs to Chat rows. If you delete those, delete these too"
       }
     ],
-    "warnings": [
-      "Chat rows are deleted, but rows with no rule still point to them (Message_v2.chatId, Vote_v2.chatId). Add rules for them, or use ON DELETE CASCADE or SET NULL on those foreign keys, or deletion can fail"
-    ]
+    "warnings": []
   }
 }

@@ -52,8 +52,21 @@
         "action": "delete",
         "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
         "after": [
-          "assistantAction"
+          "assistantAction",
+          "connectionImap",
+          "summary",
+          "writingStyleMatrix"
         ]
+      },
+      {
+        "table": "mail0_connection_imap",
+        "link": "connectionId",
+        "linkKind": "path",
+        "via": [
+          "mail0_connection.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to mail0_connection rows, which are deleted"
       },
       {
         "table": "mail0_email_template",
@@ -98,6 +111,16 @@
         "why": "private to the user"
       },
       {
+        "table": "mail0_summary",
+        "link": "connectionId",
+        "linkKind": "path",
+        "via": [
+          "mail0_connection.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to mail0_connection rows, which are deleted"
+      },
+      {
         "table": "mail0_user_hotkeys",
         "link": "userId",
         "linkKind": "foreignKey",
@@ -110,6 +133,16 @@
         "linkKind": "foreignKey",
         "action": "delete",
         "why": "private to the user"
+      },
+      {
+        "table": "mail0_writing_style_matrix",
+        "link": "connectionId",
+        "linkKind": "path",
+        "via": [
+          "mail0_connection.userId"
+        ],
+        "action": "delete",
+        "why": "belongs to mail0_connection rows, which are deleted"
       }
     ],
     "warnings": [

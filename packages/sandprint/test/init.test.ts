@@ -43,7 +43,7 @@ describe("analyzeSchema", () => {
 
   it("finds every table linked to users", () => {
     expect(analysis.tables.map((t) => t.ref).sort()).toEqual(
-      ["auditEvents", "comments", "drafts", "invoices", "likes", "posts", "projects", "sessions", "widgets", "workspaceMembers", "workspaces"].sort(),
+      ["auditEvents", "comments", "drafts", "invoices", "likes", "posts", "projects", "sessions", "tags", "widgets", "workspaceMembers", "workspaces"].sort(),
     );
   });
 
@@ -68,7 +68,7 @@ describe("analyzeSchema", () => {
   });
 
   it("orders children before the tables they point to", () => {
-    expect(byName("posts").after.sort()).toEqual(["comments", "likes"]);
+    expect(byName("posts").after.sort()).toEqual(["comments", "likes", "tags"]);
     expect(byName("workspaces").after).toEqual(["workspaceMembers"]);
     const order = analysis.tables.map((t) => t.ref);
     expect(order.indexOf("comments")).toBeLessThan(order.indexOf("posts"));
@@ -82,9 +82,8 @@ describe("analyzeSchema", () => {
 
   it("warns about personal data with no link, and tables that point at changed rows", () => {
     expect(analysis.warnings.some((w) => w.startsWith("Personal data with no link to users") && w.includes("contacts (email)"))).toBe(true);
-    const posts = analysis.warnings.find((w) => w.startsWith("posts rows are deleted"));
-    expect(posts).toContain("comments.postId");
-    expect(posts).toContain("tags.postId");
+    expect(analysis.warnings.some((w) => w.startsWith("posts rows are deleted"))).toBe(false);
+    expect(byName("tags")).toMatchObject({ linkKind: "path", action: "decide", via: [{ ref: "posts", column: "authorId" }] });
   });
 
   it("clears links from kept or anonymized rows to rows that get deleted", () => {
@@ -132,7 +131,7 @@ describe("renderConfig", () => {
 
   it("writes each rule", () => {
     expect(config).toContain("link: schema.sessions.userId,");
-    expect(config).toContain('after: ["comments", "likes"],');
+    expect(config).toMatch(/after: \["(comments|likes|tags)", "(comments|likes|tags)", "(comments|likes|tags)"\],/);
     expect(config).toContain('fields: { body: "[deleted]", authorName: "Deleted user", postId: null },');
     expect(config).toContain('strip: ["phone"],');
     expect(config).toContain('resolve: async () => "needs_decision",');

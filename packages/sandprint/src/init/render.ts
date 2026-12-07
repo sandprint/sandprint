@@ -21,8 +21,14 @@ function linkExpr(ref: string, column: string, source: number, options: RenderOp
   return `${alias(source, options.schemaImports.length)}.${ref}.${column}`;
 }
 
+function ruleLink(table: AnalyzedTable, options: RenderOptions): string {
+  const first = linkExpr(table.ref, table.linkColumn, table.source, options);
+  if (!table.via?.length) return first;
+  return `path(${[first, ...table.via.map((v) => linkExpr(v.ref, v.column, v.source, options))].join(", ")})`;
+}
+
 function rule(table: AnalyzedTable, options: RenderOptions): string {
-  const lines = [`link: ${linkExpr(table.ref, table.linkColumn, table.source, options)}`, `action: "${table.action}"`];
+  const lines = [`link: ${ruleLink(table, options)}`, `action: "${table.action}"`];
   if (table.after.length > 0) lines.push(`after: [${table.after.map((a) => JSON.stringify(a)).join(", ")}]`);
   if (table.action === "anonymize" && table.fields) {
     lines.push(`fields: { ${Object.entries(table.fields).map(([k, v]) => `${key(k)}: ${value(v)}`).join(", ")} }`);
@@ -47,6 +53,25 @@ export function reviewItems(analysis: Analysis): string[] {
   return items;
 }
 
+function ignoreBlock(entries: [string, string][]): string {
+  if (entries.length === 0) return "";
+  const lines = entries.map(([k, v]) => `      ${JSON.stringify(k)}: ${JSON.stringify(v)},`);
+  return `\n  check: {\n    ignore: {\n${lines.join("\n")}\n    },\n  },\n`;
+}
+
+function keptOnPurpose(analysis: Analysis): [string, string][] {
+  const out: [string, string][] = [];
+  for (const t of analysis.tables) {
+    if (t.action !== "keep" && t.action !== "anonymize") continue;
+    const covered = new Set([...(t.strip ?? []), ...Object.keys(t.fields ?? {})]);
+    const personal = analysis.schema.find((s) => s.dbName === t.dbName)?.personal ?? [];
+    for (const column of personal) {
+      if (!covered.has(column)) out.push([`${t.dbName}.${column}`, `Kept on purpose: ${t.why}`]);
+    }
+  }
+  return out;
+}
+
 export function renderConfig(analysis: Analysis, options: RenderOptions): string {
   const review = reviewItems(analysis);
   const header = [
@@ -57,11 +82,12 @@ export function renderConfig(analysis: Analysis, options: RenderOptions): string
   if (analysis.warnings.length > 0) header.push("//", "// Warnings:", ...analysis.warnings.map((w) => `//   - ${w}`));
 
   const imports = ['import { defineSandprint } from "sandprint";'];
+  const usesPath = analysis.tables.some((t) => t.via?.length);
   let adapter: string;
   if (options.orm === "typeorm") {
     const isDefault = options.dataSourceExport === "default";
     const local = isDefault ? "dataSource" : options.dataSourceExport;
-    imports.push('import { typeormAdapter, link } from "sandprint/typeorm";');
+    imports.push(`import { typeormAdapter, link${usesPath ? ", path" : ""} } from "sandprint/typeorm";`);
     imports.push(
       isDefault
         ? `import ${local} from ${JSON.stringify(options.dataSourceImport)};`
@@ -70,7 +96,7 @@ export function renderConfig(analysis: Analysis, options: RenderOptions): string
     adapter = `typeormAdapter(${local})`;
   } else {
     const db = options.dbExport ?? "db";
-    imports.push('import { drizzleAdapter } from "sandprint/drizzle";');
+    imports.push(`import { drizzleAdapter${usesPath ? ", path" : ""} } from "sandprint/drizzle";`);
     imports.push(`import { ${db} } from ${JSON.stringify(options.dbImport)};`);
     imports.push(...options.schemaImports.map((p, i) => `import * as ${alias(i, options.schemaImports.length)} from ${JSON.stringify(p)};`));
     adapter = `drizzleAdapter(${db})`;
@@ -89,7 +115,7 @@ ${analysis.tables.map((t) => rule(t, options)).join("\n")}
   },
 
   services: [],
-
+${ignoreBlock(keptOnPurpose(analysis))}
   receipts: {
     privateKey: process.env.SANDPRINT_PRIVATE_KEY!,
     salt: process.env.SANDPRINT_SALT!,

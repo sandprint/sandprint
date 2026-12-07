@@ -37,6 +37,7 @@ export class VerificationError extends Error {
 }
 
 export interface Sandprint {
+  readonly config: SandprintConfig<unknown>;
   preview(userId: string): Promise<Plan>;
   erase(userId: string, options?: EraseOptions): Promise<Receipt>;
   export(userId: string): Promise<ExportResult>;
@@ -91,8 +92,10 @@ function validate<L>(config: SandprintConfig<L>): void {
   }
 }
 
+export const CHECK_MODE = Symbol.for("sandprint.check");
+
 export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
-  validate(config);
+  if (!(globalThis as Record<symbol, unknown>)[CHECK_MODE]) validate(config);
   const { db, tables, user } = config;
   const services: Connector[] = config.services ?? [];
   const order = orderTables(tables);
@@ -228,7 +231,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     return result;
   }
 
-  return { preview, erase, export: exportData };
+  return { config: config as SandprintConfig<unknown>, preview, erase, export: exportData };
 }
 
 export function defineConnector(connector: Connector): Connector {

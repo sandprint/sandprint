@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { integer, pgTable, text } from "drizzle-orm/pg-core";
 import { Column, DataSource, Entity, JoinColumn, JoinTable, ManyToMany, ManyToOne, OneToOne, PrimaryColumn } from "typeorm";
 import { afterAll, describe, expect, it } from "vitest";
-import { analyzeSchema, analyzeTypeOrm, runInit } from "../src/init/index.js";
+import { analyzeSchema, analyzeTypeOrm, renderConfig, runInit } from "../src/init/index.js";
 
 const members = pgTable("members", { id: text("id").primaryKey(), email: text("email"), avatarId: text("avatar_id").unique().references(() => pictures.id) });
 const pictures = pgTable("pictures", { id: text("id").primaryKey(), url: text("url") });
@@ -30,6 +30,8 @@ const bills = pgTable("bills", {
 });
 const billLines = pgTable("bill_lines", { id: text("id").primaryKey(), billId: text("bill_id").references(() => bills.id), phone: text("phone") });
 const newsletterSubscriptions = pgTable("newsletter_subscriptions", { id: text("id").primaryKey(), memberId: text("member_id").references(() => members.id) });
+const teams = pgTable("teams", { id: text("id").primaryKey(), ownerId: text("owner_id").references(() => members.id) });
+const teamDocs = pgTable("team_docs", { id: text("id").primaryKey(), teamId: text("team_id").references(() => teams.id) });
 const tickets = pgTable("tickets", { id: text("id").primaryKey(), closedByMemberId: text("closed_by_member_id").references(() => members.id), summary: text("summary") });
 
 const analysis = analyzeSchema([
@@ -37,7 +39,7 @@ const analysis = analyzeSchema([
     importPath: "./schema",
     module: {
       members, pictures, journals, entries, recipes, steps, ratings, grants, changeTrail, clubs, clubMembers,
-      planSubscriptions, bills, billLines, newsletterSubscriptions, tickets,
+      planSubscriptions, bills, billLines, newsletterSubscriptions, tickets, teams, teamDocs,
     },
   },
 ]);
@@ -51,11 +53,8 @@ describe("init rules", () => {
 
   it("only warns about rows the database does not clean up", () => {
     const blocked = analysis.warnings.filter((w) => w.includes("rows with no rule still point to them"));
-    expect(blocked).toHaveLength(1);
-    expect(blocked[0]).toContain("recipes rows are deleted");
-    expect(blocked[0]).toContain("steps.recipeId");
-    expect(blocked[0]).not.toContain("ratings");
-    expect(blocked[0]).not.toMatch(/other users/);
+    expect(blocked).toEqual([expect.stringMatching(/^teams rows are deleted, .*\(team_docs\.teamId\)/)]);
+    expect(rule("ratings")).toBeUndefined();
   });
 
   it("prefers a user-named column when guessing a link without a foreign key", () => {
@@ -84,8 +83,27 @@ describe("init rules", () => {
     expect(rule("newsletter_subscriptions")?.action).toBe("delete");
   });
 
-  it("explains personal data that is only linked through a kept table", () => {
-    expect(analysis.warnings).toContainEqual(expect.stringMatching(/only through another table.*bill_lines \(phone\) through bills/));
+  it("follows chains to the user and orders them before their parents", () => {
+    expect(rule("entries")).toMatchObject({
+      action: "delete",
+      linkKind: "path",
+      linkColumn: "journalId",
+      via: [{ ref: "journals", column: "memberId" }],
+    });
+    expect(rule("journals")?.after).toContain("entries");
+    expect(rule("bill_lines")).toMatchObject({ action: "keep", linkKind: "path", strip: ["phone"], via: [{ ref: "bills", column: "memberId" }] });
+    expect(rule("bill_lines")?.keepLink).toBeUndefined();
+    expect(rule("steps")).toMatchObject({ action: "decide", linkKind: "path", why: expect.stringMatching(/If you delete those, delete these too/) });
+    expect(rule("ratings")).toBeUndefined();
+  });
+
+  it("writes chains as path() rules", () => {
+    const drizzle = renderConfig(analysis, { schemaImports: ["./schema"], dbImport: "./db" });
+    expect(drizzle).toContain('import { drizzleAdapter, path } from "sandprint/drizzle";');
+    expect(drizzle).toContain("link: path(schema.entries.journalId, schema.journals.memberId),");
+    const typeorm = renderConfig(analysis, { orm: "typeorm", dataSourceImport: "./data-source", dataSourceExport: "AppDataSource" });
+    expect(typeorm).toContain('import { typeormAdapter, link, path } from "sandprint/typeorm";');
+    expect(typeorm).toContain('link: path(link("entries", "journalId"), link("journals", "memberId")),');
   });
 
   it("warns about one-to-one rows the users table points to", () => {

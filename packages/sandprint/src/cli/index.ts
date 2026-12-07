@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { generateSigningKeys, verifyReceipt } from "../core/receipt.js";
-import { analysisJson, runInit, summary } from "../init/index.js";
+import { analysisJson, runInit, summary } from "../init/run.js";
 import type { Receipt } from "../core/types.js";
 
 const HELP = `sandprint <command>
@@ -21,7 +21,10 @@ Commands
     --print                       Print the config instead of writing it
     --json                        Print the analysis as JSON instead of writing a config
     --force                       Replace an existing config
-  check                           Fail CI when personal data has no rule (coming in v0.1)
+  check                           Fail when a table or personal data has no rule, or a rule points to nothing
+    --config <path>               Default: sandprint.config.ts
+    --orm, --schema, --data-source, --users
+                                  Same as init. Default: found like init, users from your config
   replay --since <date>           Re-erase users after a backup restore (coming in v0.1)
 `;
 
@@ -38,6 +41,7 @@ async function main(): Promise<number> {
       db: { type: "string" },
       "db-export": { type: "string" },
       out: { type: "string" },
+      config: { type: "string" },
       print: { type: "boolean" },
       json: { type: "boolean" },
       force: { type: "boolean" },
@@ -90,7 +94,26 @@ async function main(): Promise<number> {
       console.error(summary(result));
       return 0;
     }
-    case "check":
+    case "check": {
+      const { formatIssues, runCheck } = await import("../check/index.js");
+      const cwd = process.cwd();
+      const result = await runCheck({
+        cwd,
+        config: values.config,
+        orm: values.orm === "typeorm" || values.orm === "drizzle" ? values.orm : undefined,
+        schema: values.schema,
+        dataSource: values["data-source"],
+        users: values.users,
+      });
+      if (result.issues.length === 0) {
+        console.log("No issues. Every table linked to users and every personal data column has a rule.");
+        return 0;
+      }
+      console.log(formatIssues(result, cwd));
+      if (process.env.GITHUB_ACTIONS === "true") console.log(formatIssues(result, cwd, true));
+      console.log(`\n${result.issues.length} ${result.issues.length === 1 ? "issue" : "issues"} found.`);
+      return 1;
+    }
     case "replay": {
       console.error(`"sandprint ${command}" is not ready yet. It ships in v0.1.`);
       return 1;

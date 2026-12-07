@@ -170,8 +170,8 @@ Uninstalling never touches your users' data.
 | `npx sandprint --help` | Show all commands |
 | `npx sandprint keygen` | Create the key pair that signs receipts |
 | `npx sandprint verify <receipt.json> --key <public.pem>` | Check a receipt is signed and unchanged |
-| `npx sandprint init` | Generate `sandprint.config.ts` from your Drizzle schema |
-| `npx sandprint check` | Fail CI when personal data has no rule (coming in v0.1) |
+| `npx sandprint init` | Generate `sandprint.config.ts` from your Drizzle or TypeORM schema |
+| `npx sandprint check` | Fail CI when a table or personal data has no rule |
 | `npx sandprint replay --since <date>` | Re-erase users after a backup restore (coming in v0.1) |
 
 ### Generate your config
@@ -274,11 +274,16 @@ Create the signing keys once with `npx sandprint keygen`.
 
 `after` tells Sandprint to process a table after others, for example workspaces after their members.
 
-Tables with no direct link to the user can use a path:
+Tables with no direct link to the user can use a path. Each step is a column that points to the next table, and the last step points to the user:
 
 ```ts
-postLikes: { path: [t.postLikes.postId, t.posts.authorId], action: "delete" },
+import { drizzleAdapter, path } from "sandprint/drizzle";
+
+postLikes: { link: path(t.postLikes.postId, t.posts.authorId), action: "delete" },
+posts: { link: t.posts.authorId, action: "delete", after: ["postLikes"] },
 ```
+
+Put the table with the path in the `after` list of the table it goes through, so its rows are handled while the chain still exists. `init` writes paths and `after` for you, up to three steps deep.
 
 ### Preview before erasing
 
@@ -346,6 +351,17 @@ export const sandprint = defineSandprint({
 
 `link()` takes the entity class or name, and a column or many-to-one relation. In NestJS, pass the injected `DataSource`.
 
+For tables linked through another table, use `path()`:
+
+```ts
+import { typeormAdapter, link, path } from "sandprint/typeorm";
+
+messages: { link: path(link("Message", "chat"), link("Chat", "user")), action: "delete" },
+chats: { link: link("Chat", "user"), action: "delete", after: ["messages"] },
+```
+
+With Prisma, write the chain as one field: `link("Message", "chat.userId")`.
+
 ## Use with better-auth
 
 ```ts
@@ -386,6 +402,29 @@ It fails the build when:
 - a new table links to users with no rule
 - a new column looks like personal data (`email`, `phone`, `address`, `ip`, `name`) and is not covered
 - a rule points to a table or column that no longer exists
+- a rule still says `decide`
+
+Each issue names the file and line. On GitHub Actions it also shows on the pull request.
+
+```text
+sandprint.config.ts:42  orders.phone looks like personal data and stays after erase. Add it to strip, or add "orders.phone" to check.ignore with a reason
+sandprint.config.ts  sessions links to users through userId but has no rule. Add a rule, or add "sessions" to check.ignore with a reason
+```
+
+It reads your schema the same way `init` does, and takes the same options (`--schema`, `--data-source`, `--users`). It loads your config without the signing keys, so CI needs no secrets for it.
+
+When something is fine as it is, say why:
+
+```ts
+check: {
+  ignore: {
+    leads: "Marketing list, deleted by the CRM",
+    "audit_logs.ipAddress": "Security log, kept 1 year",
+  },
+},
+```
+
+`init` adds the personal data it keeps on purpose, like IP addresses in audit logs, to this list for you to confirm.
 
 ## Backups
 

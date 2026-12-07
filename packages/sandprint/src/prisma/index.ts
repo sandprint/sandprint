@@ -28,12 +28,21 @@ function makeTx(client: unknown): DbTx<PrismaLink> {
     return found;
   }
 
+  const where = (l: PrismaLink, userId: string): Row =>
+    l.field
+      .split(".")
+      .reverse()
+      .reduce<unknown>((inner, key) => ({ [key]: inner }), userId) as Row;
+
   return {
-    count: (l, userId) => delegate(l.model).count({ where: { [l.field]: userId } }),
-    select: (l, userId) => delegate(l.model).findMany({ where: { [l.field]: userId } }),
-    update: async (l, userId, values, options) =>
-      (await delegate(l.model).updateMany({ where: { [l.field]: userId }, data: options?.unlink ? { ...values, [l.field]: null } : values })).count,
-    delete: async (l, userId) => (await delegate(l.model).deleteMany({ where: { [l.field]: userId } })).count,
+    count: (l, userId) => delegate(l.model).count({ where: where(l, userId) }),
+    select: (l, userId) => delegate(l.model).findMany({ where: where(l, userId) }),
+    async update(l, userId, values, options) {
+      const data = options?.unlink && !l.field.includes(".") ? { ...values, [l.field]: null } : values;
+      if (Object.keys(data).length === 0) return delegate(l.model).count({ where: where(l, userId) });
+      return (await delegate(l.model).updateMany({ where: where(l, userId), data })).count;
+    },
+    delete: async (l, userId) => (await delegate(l.model).deleteMany({ where: where(l, userId) })).count,
   };
 }
 
