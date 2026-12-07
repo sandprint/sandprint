@@ -43,7 +43,7 @@ Sandprint:
 The same setup gives you data export:
 
 ```ts
-const zip = await sandprint.export(userId);
+const data = await sandprint.export(userId);
 ```
 
 ## How it works
@@ -110,12 +110,13 @@ yarn add sandprint
 bun add sandprint
 ```
 
-Install only what you use. Sandprint has no required dependencies:
+Sandprint needs Node.js 22 or newer. Its only dependency is `jiti`, which the CLI uses to read your schema and config. Install only what you use:
 
 | You use | Also install |
 |---|---|
 | Drizzle | `drizzle-orm` (you already have it) |
 | Prisma | `@prisma/client` (you already have it) |
+| TypeORM | `typeorm` (you already have it) |
 | S3 or R2 file deletion | `@aws-sdk/client-s3` |
 | Stripe, PostHog, Resend | nothing, they use `fetch` |
 
@@ -159,7 +160,7 @@ Then clean up:
 2. Remove `sandprintBeforeDelete` from your better-auth config, if you used it.
 3. Remove `npx sandprint check` from your CI.
 4. Remove `SANDPRINT_PRIVATE_KEY` and `SANDPRINT_SALT` from your environment.
-5. Decide what to do with Sandprint's tables (`sandprint_receipts`, `sandprint_jobs`, `sandprint_erased`). Keep them if you may need to prove past deletions. They hold no personal data.
+5. Keep the receipts you saved if you may need to prove past deletions. They hold no personal data.
 
 Uninstalling never touches your users' data.
 
@@ -170,7 +171,7 @@ Uninstalling never touches your users' data.
 | `npx sandprint --help` | Show all commands |
 | `npx sandprint keygen` | Create the key pair that signs receipts |
 | `npx sandprint verify <receipt.json> --key <public.pem>` | Check a receipt is signed and unchanged |
-| `npx sandprint init` | Generate `sandprint.config.ts` from your Drizzle or TypeORM schema |
+| `npx sandprint init` | Generate `sandprint.config.ts` from your Drizzle, Prisma or TypeORM schema |
 | `npx sandprint check` | Fail CI when a table or personal data has no rule |
 | `npx sandprint replay --since <date>` | Re-erase users after a backup restore (coming in v0.1) |
 
@@ -316,17 +317,15 @@ const receipt = await sandprint.erase(userId);
 ### Export
 
 ```ts
-const zip = await sandprint.export(userId);
+const data = await sandprint.export(userId);
+// { createdAt, tables: { user: [...], posts: [...] }, services: { stripe: {...} } }
 ```
 
-Returns a zip with one JSON file per table and per service, ready to send to the user.
+Returns every row Sandprint finds for the user, per table and per service, as plain JSON you can send to the user.
 
-### Check job status
+### Check job status (coming in v0.1)
 
-```ts
-const status = await sandprint.status(receipt.id);
-// { database: "done", s3: "confirmed", stripe: "requested", posthog: "confirmed" }
-```
+Today, outside services are called right after the database part, and the receipt shows each service's result. Saved jobs, retries after a crash and `sandprint.status(receiptId)` come in v0.1.
 
 ---
 
@@ -452,10 +451,10 @@ check: {
 
 ## Backups
 
-You usually cannot edit old backups. Sandprint keeps a list of erased user IDs (no personal data). After restoring a backup, run:
+Coming in v0.1. You usually cannot edit old backups. Sandprint will keep a list of erased user IDs (no personal data). After restoring a backup, you will run:
 
 ```bash
-npx sandprint replay
+npx sandprint replay --since <backup date>
 ```
 
 Every user erased since that backup is erased again.
@@ -521,7 +520,7 @@ Throw on errors. Sandprint retries and records the final state on the receipt.
 ## FAQ
 
 **Does Sandprint store my users' data?**
-No. It runs inside your app, against your database. Receipts and the replay list hold IDs and counts only.
+No. It runs inside your app, against your database. Receipts hold hashed IDs and counts only.
 
 **Is this legal advice?**
 No. Sandprint gives you the tools. You decide retention rules with your legal team.
@@ -595,7 +594,7 @@ git push
 
 3. The Release workflow tests, builds and publishes to npm with provenance. A tag with a dash, like `v0.1.0-beta.1`, publishes under the `next` tag instead of `latest`.
 
-Every push and pull request runs the CI workflow: typecheck, tests and build on Node 24 and 26.
+Every push and pull request runs the CI workflow: typecheck, tests, build and a package check on Node 22, 24 and 26.
 
 When a pull request conflicts with `main`, the Conflicts workflow turns it into a draft, adds the `has conflicts` label and leaves a comment, so it cannot be merged. Once the conflicts are fixed and pushed, it removes the label and marks the pull request ready again. It also checks every open pull request each time `main` changes.
 
