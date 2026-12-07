@@ -597,6 +597,8 @@ git push
 
 Every push and pull request runs the CI workflow: typecheck, tests and build on Node 24 and 26.
 
+When a pull request conflicts with `main`, the Conflicts workflow turns it into a draft, adds the `has conflicts` label and leaves a comment, so it cannot be merged. Once the conflicts are fixed and pushed, it removes the label and marks the pull request ready again. It also checks every open pull request each time `main` changes.
+
 ## License
 
 MIT

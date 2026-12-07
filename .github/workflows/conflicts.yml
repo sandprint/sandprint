@@ -1,0 +1,55 @@
+name: Conflicts
+
+on:
+  push:
+    branches: [main]
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: conflicts
+  cancel-in-progress: false
+
+jobs:
+  mark:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mark pull requests with conflicts as not ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LABEL: has conflicts
+        run: |
+          set -euo pipefail
+          gh label create "$LABEL" --color B60205 --description "Conflicts with main. Not ready to merge" --force >/dev/null
+
+          for number in $(gh pr list --state open --base main --limit 100 --json number --jq '.[].number'); do
+            state=UNKNOWN
+            for attempt in $(seq 1 12); do
+              state=$(gh pr view "$number" --json mergeable --jq .mergeable)
+              if [ "$state" != "UNKNOWN" ]; then break; fi
+              sleep 5
+            done
+
+            draft=$(gh pr view "$number" --json isDraft --jq .isDraft)
+            labelled=$(gh pr view "$number" --json labels --jq "any(.labels[]; .name == \"$LABEL\")")
+
+            if [ "$state" = "CONFLICTING" ]; then
+              echo "#$number has conflicts"
+              if [ "$labelled" != "true" ]; then
+                gh pr edit "$number" --add-label "$LABEL"
+                gh pr comment "$number" --body "This pull request conflicts with \`main\`, so it is marked as a draft. Update the branch from \`main\` and fix the conflicts. It goes back to ready on its own."
+              fi
+              if [ "$draft" = "false" ]; then gh pr ready "$number" --undo; fi
+            elif [ "$state" = "MERGEABLE" ] && [ "$labelled" = "true" ]; then
+              echo "#$number has no conflicts any more"
+              gh pr edit "$number" --remove-label "$LABEL"
+              if [ "$draft" = "true" ]; then gh pr ready "$number"; fi
+            else
+              echo "#$number is $state"
+            fi
+          done
