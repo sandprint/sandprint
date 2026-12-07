@@ -465,27 +465,23 @@ npm install /path/to/sandprint-0.0.1.tgz
 
 ### Release
 
+Publishing to npm happens on GitHub when a release is created by hand. Pushing code never publishes.
+
+1. Bump the version and push:
+
 ```bash
-pnpm test && pnpm typecheck && pnpm build
 cd packages/sandprint
-npm version patch        # or minor, major
-npm publish --otp=<code>
-git push --follow-tags
+npm version patch --no-git-tag-version   # or minor, major
+cd ../..
+git commit -am "Release v0.0.2"
+git push
 ```
 
-Project layout:
+2. On GitHub: Releases, Draft a new release, create tag `v0.0.2` (must match the version in `packages/sandprint/package.json`), write notes, Publish release.
 
-```
-packages/sandprint/
-  src/core/         engine, ordering, receipts, types
-  src/drizzle/      Drizzle adapter
-  src/prisma/       Prisma adapter
-  src/connectors/   stripe, s3, posthog, resend, manual
-  src/better-auth/  better-auth helper
-  src/cli/          sandprint command
-  test/
-docs/PRD.md
-```
+3. The Release workflow tests, builds and publishes to npm with provenance. A tag with a dash, like `v0.1.0-beta.1`, publishes under the `next` tag instead of `latest`.
+
+Every push and pull request runs the CI workflow: typecheck, tests and build on Node 20 and 22.
 
 ## License
 
