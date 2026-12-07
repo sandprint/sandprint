@@ -14,7 +14,16 @@ export interface ModelTable {
   dbName: string;
   junction?: boolean;
   columns: ModelColumn[];
-  foreignKeys: { columnKey: string; target: ModelTable }[];
+  foreignKeys: ModelForeignKey[];
+}
+
+export type OnDelete = "cascade" | "set null" | "set default" | "restrict" | "no action";
+
+export interface ModelForeignKey {
+  columnKey: string;
+  target: ModelTable;
+  onDelete?: OnDelete;
+  unique?: boolean;
 }
 
 export interface AnalyzedTable {
@@ -47,10 +56,12 @@ const PERSONAL = /(^|_)(e?mail|email_?address|phone|phone_?number|mobile|tel|fir
 const PERSON_ONLY = /(^|_)(name|display_?name|image|location|picture)$/i;
 const PERSON_TABLE = /(^|_)(users?|(user|member|customer)_?profiles?|profiles|contacts?|customers?|clients?|members?|persons?|people|employees?|staff|patients?|leads?|subscribers?|applicants?|candidates?|guests?|attendees?|authors?|accounts?)$/i;
 const CONTENT = /(^|_)(body|content|text|message|comment|note|description)$/i;
-const OWNER_LINK = /^(user|author|owner|creator|member|account|customer|client)(_?id)?$/i;
-const AUDIT_LINK = /^(created|updated|modified|last_?modified|deleted|approved|reviewed|archived)_?by(_?id)?$/i;
+const OWNER_LINK = /^(user|author|owner|creator|member|account|customer)(_?id)?$/i;
+const AUDIT_LINK = /^(created|updated|modified|last_?modified|deleted|approved|reviewed|archived|resolved|closed|completed|submitted|published|invited|requested|rejected|cancell?ed|uploaded|verified)_?by(_?[a-z]+?)?(_?id)?$/i;
 const AUDIT_TABLE = /audit|log|event|history|activity|trail/i;
-const FINANCIAL = /invoice|payment|order|purchase|sale|transaction|receipt|charge|refund|billing|ledger|tax|payout/i;
+const AUDIT_ONLY = /audit|(^|_)logs?$|trail|(^|_)history$/i;
+const BILLING_PARENT = /subscription|plan|license|seat/i;
+const FINANCIAL = /(^|[_\s])bills?($|[_\s])|invoice|payment|order|purchase|sale|transaction|receipt|charge|refund|billing|ledger|tax|payout/i;
 const AUTH_AND_PRIVATE = /session|account|token|verification|api_?key|passkey|authenticator|webauthn|credential|oauth|identit|two_?factor|mfa|recovery|challenge|otp|device|notification|preference|setting|config|profile|address|draft|bookmark|favorite|search|cart|basket|wishlist/i;
 const REACTIONS = /like|reaction|vote|follow|subscription|membership|member|user_?role|block|mute/i;
 const SHARED_CONTENT = /comment|message|reply|replies|review|answer|post|thread_?item|chat/i;
@@ -109,8 +120,16 @@ function pickUsers(tables: ModelTable[], wanted?: string): ModelTable {
   return match;
 }
 
-function suggest(table: ModelTable, linkKey: string): Pick<AnalyzedTable, "action" | "why" | "fields" | "strip" | "keepLink"> {
+interface SuggestContext {
+  users: ModelTable;
+  billingParent: boolean;
+  onDelete?: OnDelete;
+}
+
+function suggest(table: ModelTable, linkKey: string, context: SuggestContext): Pick<AnalyzedTable, "action" | "why" | "fields" | "strip" | "keepLink"> {
   const name = tableWords(table).join(" ");
+  const usersNames = tableWords(context.users).map(singular);
+  const otherTargets = table.foreignKeys.filter((fk) => fk.target !== context.users && fk.target !== table);
   const others = table.columns.filter((c) => c.key !== linkKey && !c.primary);
   const personal = others.filter((c) => isPersonal(c, table));
   const link = table.columns.find((c) => c.key === linkKey);
@@ -122,12 +141,17 @@ function suggest(table: ModelTable, linkKey: string): Pick<AnalyzedTable, "actio
     }
     return { action: "keep", why: "shared record the user only created. Kept, and the user reference is removed", strip: personal.map((c) => c.key) };
   }
-  if (FINANCIAL.test(name)) {
+  if (tableWords(table).some((w) => AUDIT_ONLY.test(w))) {
+    return { action: "keep", why: "audit trail or history, usually kept for security or legal reasons. Confirm retention", keepLink: true };
+  }
+  if (FINANCIAL.test(name) || context.billingParent) {
     return { action: "keep", why: "looks financial. Confirm how long the law says to keep it", strip: personal.map((c) => c.key) };
   }
   if (/owner|creator/i.test(linkKey) && SHARED_SPACE.test(name)) {
     return { action: "transferOrDelete", why: "shared space owned by the user. Decide who takes it over" };
   }
+  const memberOf = tableWords(table).some((w) => usersNames.some((u) => w.endsWith(`_${u}s`) || w.endsWith(`_${u}`)) || /_members?$/.test(w));
+  if (memberOf && otherTargets.length > 0) return { action: "delete", why: "the user's membership in other rows" };
   if (AUTH_AND_PRIVATE.test(name)) return { action: "delete", why: "private to the user" };
   if (REACTIONS.test(name)) return { action: "delete", why: "the user's own reactions, roles or memberships" };
   if (SHARED_CONTENT.test(name)) {
@@ -138,6 +162,10 @@ function suggest(table: ModelTable, linkKey: string): Pick<AnalyzedTable, "actio
     }
     if (Object.keys(fields).length > 0) return { action: "anonymize", why: "content other people may see or reply to", fields };
   }
+  if (tableWords(table).some((w) => usersNames.some((u) => w.startsWith(`${u}_`)))) {
+    return { action: "delete", why: `the user's own data, named after ${context.users.dbName}` };
+  }
+  if (context.onDelete === "cascade") return { action: "delete", why: "your schema already deletes these rows with the user (ON DELETE CASCADE)" };
   return { action: "decide", why: "not sure. Choose delete, anonymize or keep" };
 }
 
@@ -157,8 +185,8 @@ export function analyzeModel(tables: ModelTable[], options: AnalyzeOptions = {})
   const warnings: string[] = [];
   const noForeignKey = new Map<string, string[]>();
   const extraStamps = new Map<string, string[]>();
-  const unlinkedPersonal: string[] = [];
-  const linked: { table: ModelTable; linkKey: string; linkKind: AnalyzedTable["linkKind"] }[] = [];
+  const unlinkedPersonal: { table: ModelTable; columns: string[] }[] = [];
+  const linked: { table: ModelTable; linkKey: string; linkKind: AnalyzedTable["linkKind"]; onDelete?: OnDelete }[] = [];
 
   for (const table of tables) {
     if (table === users) continue;
@@ -166,7 +194,7 @@ export function analyzeModel(tables: ModelTable[], options: AnalyzeOptions = {})
     if (toUsers.length > 0) {
       const isAudit = (key: string) => AUDIT_LINK.test(snake(key));
       const preferred = toUsers.find((fk) => /^user/i.test(fk.columnKey)) ?? toUsers.find((fk) => !isAudit(fk.columnKey)) ?? toUsers[0]!;
-      linked.push({ table, linkKey: preferred.columnKey, linkKind: "foreignKey" });
+      linked.push({ table, linkKey: preferred.columnKey, linkKind: "foreignKey", onDelete: preferred.onDelete });
       if (toUsers.length > 1) {
         const rest = toUsers.filter((fk) => fk !== preferred).map((fk) => fk.columnKey).join(", ");
         warnings.push(`${table.dbName}: links to ${users.dbName} in more than one column. Sandprint uses "${preferred.columnKey}". Check ${rest}`);
@@ -176,7 +204,7 @@ export function analyzeModel(tables: ModelTable[], options: AnalyzeOptions = {})
     const candidates = table.columns.filter(
       (c) => !c.primary && !table.foreignKeys.some((fk) => fk.columnKey === c.key) && !pointsElsewhere(c, users, tables),
     );
-    const byName = candidates.find(isOwnerLink) ?? candidates.find(isAuditLink);
+    const byName = candidates.find((c) => isOwnerLink(c) && /^user/i.test(c.key)) ?? candidates.find(isOwnerLink) ?? candidates.find(isAuditLink);
     if (byName) {
       linked.push({ table, linkKey: byName.key, linkKind: "name" });
       group(noForeignKey, byName.key, table.dbName);
@@ -187,11 +215,15 @@ export function analyzeModel(tables: ModelTable[], options: AnalyzeOptions = {})
       continue;
     }
     const personal = table.columns.filter((c) => isPersonal(c, table)).map((c) => c.key);
-    if (personal.length > 0) unlinkedPersonal.push(`${table.dbName} (${personal.join(", ")})`);
+    if (personal.length > 0) unlinkedPersonal.push({ table, columns: personal });
   }
 
-  if (unlinkedPersonal.length > 0) {
-    warnings.push(`Personal data with no link to ${users.dbName}, so Sandprint cannot erase it yet: ${unlinkedPersonal.join("; ")}`);
+  for (const fk of users.foreignKeys) {
+    if (fk.unique && fk.target !== users) {
+      warnings.push(
+        `${users.dbName}.${fk.columnKey} points to one ${fk.target.dbName} row per user. If that row belongs to the user, Sandprint cannot erase it yet. Delete it in your app, or keep it on purpose`,
+      );
+    }
   }
   for (const [column, names] of noForeignKey) {
     warnings.push(`${column} has no foreign key on ${names.join(", ")}. Sandprint guessed it holds a ${users.dbName} id. Confirm, or remove those rules`);
@@ -202,14 +234,18 @@ export function analyzeModel(tables: ModelTable[], options: AnalyzeOptions = {})
   }
 
   const keyOf = (t: ModelTable) => (options.keyBy === "dbName" ? t.dbName : t.ref);
+  const billingParents = new Set(
+    tables.filter((t) => FINANCIAL.test(tableWords(t).join(" "))).flatMap((t) => t.foreignKeys.map((fk) => fk.target)),
+  );
   const result = new Map<ModelTable, AnalyzedTable>(
-    linked.map(({ table, linkKey, linkKind }) => [
+    linked.map(({ table, linkKey, linkKind, onDelete }) => [
       table,
-      { source: table.source, key: keyOf(table), ref: table.ref, dbName: table.dbName, linkColumn: linkKey, linkKind, after: [], ...suggest(table, linkKey) },
+      { source: table.source, key: keyOf(table), ref: table.ref, dbName: table.dbName, linkColumn: linkKey, linkKind, after: [], ...suggest(table, linkKey, { users, onDelete, billingParent: billingParents.has(table) && BILLING_PARENT.test(tableWords(table).join(" ")) }) },
     ]),
   );
   const removesRows = (t: AnalyzedTable) => t.action === "delete" || t.action === "transferOrDelete" || t.action === "decide";
   const blockers = new Map<string, string[]>();
+  const handledByDb = (fk: ModelForeignKey) => fk.onDelete === "cascade" || fk.onDelete === "set null";
 
   for (const { table: child } of linked) {
     const childRule = result.get(child)!;
@@ -221,18 +257,37 @@ export function analyzeModel(tables: ModelTable[], options: AnalyzeOptions = {})
         childRule.strip = [...new Set([...(childRule.strip ?? []), fk.columnKey])];
         if (childRule.action === "anonymize") childRule.fields = { ...childRule.fields, [fk.columnKey]: null };
       }
-      group(blockers, fk.target.dbName, `${child.dbName}.${fk.columnKey}`);
+      if (!handledByDb(fk)) group(blockers, fk.target.dbName, `${child.dbName}.${fk.columnKey}`);
     }
   }
   for (const table of tables) {
     if (table === users || result.has(table)) continue;
     for (const fk of table.foreignKeys) {
       const parent = result.get(fk.target);
-      if (parent && removesRows(parent)) group(blockers, fk.target.dbName, `${table.dbName}.${fk.columnKey}`);
+      if (parent && removesRows(parent) && !handledByDb(fk)) group(blockers, fk.target.dbName, `${table.dbName}.${fk.columnKey}`);
     }
   }
   for (const [parent, refs] of blockers) {
-    warnings.push(`${parent} rows are deleted, but other users' rows may still point to them (${refs.join(", ")}). Use ON DELETE CASCADE or SET NULL on those foreign keys, or deletion can fail`);
+    warnings.push(
+      `${parent} rows are deleted, but rows with no rule still point to them (${refs.join(", ")}). Add rules for them, or use ON DELETE CASCADE or SET NULL on those foreign keys, or deletion can fail`,
+    );
+  }
+
+  const noLink: string[] = [];
+  const throughParent: string[] = [];
+  for (const { table, columns } of unlinkedPersonal) {
+    const label = `${table.dbName} (${columns.join(", ")})`;
+    const parents = table.foreignKeys.filter((fk) => result.has(fk.target));
+    if (parents.length === 0) noLink.push(label);
+    else if (!parents.some((fk) => removesRows(result.get(fk.target)!))) {
+      throughParent.push(`${label} through ${[...new Set(parents.map((fk) => fk.target.dbName))].join(", ")}`);
+    }
+  }
+  if (noLink.length > 0) {
+    warnings.push(`Personal data with no link to ${users.dbName}, so Sandprint cannot erase it yet: ${noLink.join("; ")}`);
+  }
+  if (throughParent.length > 0) {
+    warnings.push(`Personal data linked to ${users.dbName} only through another table, which Sandprint cannot follow yet: ${throughParent.join("; ")}`);
   }
 
   for (const rule of result.values()) {

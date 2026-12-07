@@ -1,0 +1,37 @@
+{
+  "repo": "https://github.com/t3-oss/create-t3-app",
+  "commit": "4709861f7e67a15564c0460c13e7b4b6cfcae40d",
+  "license": "MIT",
+  "dir": "cli/template/extras",
+  "result": {
+    "orm": "drizzle",
+    "users": {
+      "table": "project1_user",
+      "id": "id"
+    },
+    "tables": [
+      {
+        "table": "project1_account",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "project1_post",
+        "link": "createdById",
+        "linkKind": "foreignKey",
+        "action": "keep",
+        "why": "shared record the user only created. Kept, and the user reference is removed"
+      },
+      {
+        "table": "project1_session",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      }
+    ],
+    "warnings": []
+  }
+}

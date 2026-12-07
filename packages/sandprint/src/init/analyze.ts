@@ -2,7 +2,7 @@ import { getTableColumns, getTableName, is, Table, type Column } from "drizzle-o
 import { getTableConfig as mysqlConfig, MySqlTable } from "drizzle-orm/mysql-core";
 import { getTableConfig as pgConfig, PgTable } from "drizzle-orm/pg-core";
 import { getTableConfig as sqliteConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
-import { analyzeModel, type Analysis, type AnalyzeOptions, type ModelTable } from "./model.js";
+import { analyzeModel, type Analysis, type AnalyzeOptions, type ModelTable, type OnDelete } from "./model.js";
 
 export type { Analysis, AnalyzedTable, AnalyzeOptions, SuggestedAction } from "./model.js";
 
@@ -14,6 +14,7 @@ export interface SchemaSource {
 interface Reference {
   columns: Column[];
   foreignTable: Table;
+  onDelete?: OnDelete;
 }
 
 function referencesOf(table: Table): Reference[] {
@@ -24,7 +25,8 @@ function referencesOf(table: Table): Reference[] {
       : is(table, SQLiteTable)
         ? sqliteConfig(table)
         : null;
-  return config ? config.foreignKeys.map((fk) => fk.reference() as Reference) : [];
+  if (!config) return [];
+  return config.foreignKeys.map((fk) => ({ ...(fk.reference() as Reference), onDelete: fk.onDelete as OnDelete | undefined }));
 }
 
 export function drizzleModel(sources: SchemaSource[]): ModelTable[] {
@@ -55,7 +57,9 @@ export function drizzleModel(sources: SchemaSource[]): ModelTable[] {
       const target = found.find((f) => f.table === ref.foreignTable);
       const column = ref.columns[0];
       const key = column ? Object.entries(entry.columns).find(([, c]) => c === column)?.[0] : undefined;
-      if (target && key) entry.model.foreignKeys.push({ columnKey: key, target: target.model });
+      if (target && key && column) {
+        entry.model.foreignKeys.push({ columnKey: key, target: target.model, onDelete: ref.onDelete, unique: column.isUnique || (column.primary && ref.columns.length === 1) });
+      }
     }
   }
 

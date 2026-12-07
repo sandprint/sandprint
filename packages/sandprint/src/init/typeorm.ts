@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { DataSource, EntityMetadata } from "typeorm";
 import type { ColumnMetadata } from "typeorm/metadata/ColumnMetadata.js";
-import { analyzeModel, type Analysis, type AnalyzeOptions, type ModelTable } from "./model.js";
+import { analyzeModel, type Analysis, type AnalyzeOptions, type ModelTable, type OnDelete } from "./model.js";
 
 const COMMON_PATHS = [
   "src/data-source.ts",
@@ -20,26 +20,50 @@ function propertyOf(column: ColumnMetadata, meta: EntityMetadata): string {
   return column.relationMetadata ? column.relationMetadata.propertyPath : column.propertyPath;
 }
 
+function preferred(a: EntityMetadata, b: EntityMetadata): number {
+  const junction = (m: EntityMetadata) => (m.tableType === "junction" ? 1 : 0);
+  return junction(a) - junction(b) || b.columns.length - a.columns.length || a.name.localeCompare(b.name);
+}
+
 export function typeormModel(metadatas: EntityMetadata[]): ModelTable[] {
+  const byTable = new Map<string, EntityMetadata[]>();
+  for (const meta of metadatas) byTable.set(meta.tablePath, [...(byTable.get(meta.tablePath) ?? []), meta]);
+
   const map = new Map<EntityMetadata, ModelTable>();
-  for (const meta of metadatas) {
-    map.set(meta, {
+  const owners = new Map<ModelTable, EntityMetadata>();
+  const readFrom: EntityMetadata[] = [];
+  for (const group of byTable.values()) {
+    const sorted = [...group].sort(preferred);
+    const main = sorted[0]!;
+    const table: ModelTable = {
       source: 0,
-      ref: meta.name,
-      dbName: meta.tableName,
-      junction: meta.tableType === "junction",
-      columns: meta.columns.map((c) => ({ key: propertyOf(c, meta), dbName: c.databaseName, primary: c.isPrimary && meta.tableType !== "junction" })),
+      ref: main.name,
+      dbName: main.tableName,
+      junction: main.tableType === "junction",
+      columns: main.columns.map((c) => ({ key: propertyOf(c, main), dbName: c.databaseName, primary: c.isPrimary && main.tableType !== "junction" })),
       foreignKeys: [],
-    });
+    };
+    owners.set(table, main);
+    for (const meta of group) map.set(meta, table);
+    readFrom.push(...sorted.filter((m) => m === main || (m.tableType !== "junction" && main.tableType !== "junction")));
   }
-  for (const meta of metadatas) {
+  for (const meta of readFrom) {
+    const table = map.get(meta)!;
     for (const fk of meta.foreignKeys) {
       const target = map.get(fk.referencedEntityMetadata);
       const column = fk.columns[0];
-      if (target && column) map.get(meta)!.foreignKeys.push({ columnKey: propertyOf(column, meta), target });
+      if (!target || !column) continue;
+      const key = propertyOf(column, meta);
+      if (owners.get(table) !== meta && (!table.columns.some((c) => c.key === key) || table.foreignKeys.some((f) => f.columnKey === key))) continue;
+      table.foreignKeys.push({
+        columnKey: key,
+        target,
+        onDelete: fk.onDelete ? (fk.onDelete.toLowerCase() as OnDelete) : undefined,
+        unique: Boolean(column.relationMetadata?.isOneToOne) || meta.uniques.some((u) => u.columns.length === 1 && u.columns[0] === column),
+      });
     }
   }
-  return [...map.values()];
+  return [...owners.keys()];
 }
 
 export function analyzeTypeOrm(metadatas: EntityMetadata[], options: AnalyzeOptions = {}): Analysis {
@@ -71,17 +95,26 @@ function isDataSource(value: unknown): value is DataSource {
   );
 }
 
-export function pickDataSource(module: Record<string, unknown>): { name: string; dataSource: DataSource } {
+function isOptions(value: unknown): value is { type: string; entities: unknown } {
+  return Boolean(value && typeof value === "object" && typeof (value as { type?: unknown }).type === "string" && "entities" in value);
+}
+
+export type Picked = { name: string; dataSource: DataSource } | { name: string; options: { type: string; entities: unknown } };
+
+export function pickDataSource(module: Record<string, unknown>): Picked {
   const entries = Object.entries(module).sort(([a], [b]) => (a === "default" ? 1 : b === "default" ? -1 : 0));
   for (const [name, value] of entries) {
     if (isDataSource(value)) return { name, dataSource: value };
   }
-  throw new Error("Sandprint: no TypeORM DataSource export found in that file");
+  const options = [...entries].reverse().find(([, value]) => isOptions(value));
+  if (options) return { name: options[0], options: options[1] as { type: string; entities: unknown } };
+  throw new Error("Sandprint: no TypeORM DataSource or DataSource options export found in that file");
 }
 
 export async function loadMetadatas(dataSource: DataSource): Promise<EntityMetadata[]> {
-  if (!dataSource.isInitialized) {
-    await (dataSource as unknown as { buildMetadatas(): Promise<void> }).buildMetadatas();
-  }
-  return [...dataSource.entityMetadatas];
+  if (dataSource.isInitialized) return [...dataSource.entityMetadatas];
+  const Ctor = dataSource.constructor as new (options: unknown) => DataSource;
+  const entitiesOnly = new Ctor({ ...dataSource.options, migrations: [], subscribers: [] });
+  await (entitiesOnly as unknown as { buildMetadatas(): Promise<void> }).buildMetadatas();
+  return [...entitiesOnly.entityMetadatas];
 }

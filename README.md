@@ -183,7 +183,7 @@ npx sandprint init
 Sandprint finds your schema, reads every table, and writes `sandprint.config.ts`:
 
 - Drizzle: through `drizzle.config.ts`
-- TypeORM: through your `DataSource` file, found from the `typeorm -d <path>` script in `package.json` or common paths. It reads entity metadata without connecting to your database.
+- TypeORM: through your `DataSource` file, found from the `typeorm -d <path>` script in `package.json` or common paths. A file that exports DataSource options, like a NestJS `ormconfig`, works too. It reads entity metadata without connecting to your database or loading migrations.
 
 It detects:
 
@@ -191,12 +191,14 @@ It detects:
 - an `after` order, so child rows go before the rows they point to
 - safe default actions:
   - sessions, accounts, tokens, settings, likes and memberships: `delete`
+  - tables your schema already deletes with the user (`ON DELETE CASCADE`): `delete`
   - comments, messages and reviews: `anonymize`, with the personal and text fields filled in
   - invoices, payments and orders: `keep`, with personal fields stripped
+  - audit logs and history tables: `keep`
   - workspaces, teams and projects the user owns: `transferOrDelete`, blocked until you write `resolve()`
   - anything unclear: `decide`, which stops the file from compiling until you choose
 
-It also warns about tables with personal data but no link to users, and foreign keys that could block a deletion.
+It also warns about tables with personal data but no link to users, data linked only through another table, rows the users table points to (like a profile photo), and foreign keys that could block a deletion.
 
 Options:
 
@@ -208,6 +210,7 @@ npx sandprint init --users accounts              # name of your users table
 npx sandprint init --db ./src/db/index.ts        # file that exports your db or DataSource
 npx sandprint init --db-export database          # name of that export
 npx sandprint init --print                       # show the config without writing it
+npx sandprint init --json                        # show the analysis as JSON
 npx sandprint init --force                       # replace an existing config
 ```
 

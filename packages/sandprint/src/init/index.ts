@@ -4,6 +4,7 @@ import { analyzeSchema } from "./analyze.js";
 import { findSchemaPaths, importPath, loadModule, loadSchemas, toSources } from "./load.js";
 import type { Analysis } from "./model.js";
 import { renderConfig, reviewItems } from "./render.js";
+import type { DataSource } from "typeorm";
 import { analyzeTypeOrm, findDataSourcePath, loadMetadatas, pickDataSource } from "./typeorm.js";
 
 export { analyzeSchema, drizzleModel } from "./analyze.js";
@@ -69,8 +70,21 @@ async function initTypeOrm(options: InitOptions, outFile: string): Promise<{ ana
   if (!path || !existsSync(path)) {
     throw new Error("Sandprint: TypeORM data source not found. Pass it with --data-source ./src/data-source.ts");
   }
-  const { name, dataSource } = pickDataSource(await loadModule(options.cwd, path));
+  const picked = pickDataSource(await loadModule(options.cwd, path));
+  let dataSource: DataSource;
+  if ("dataSource" in picked) {
+    dataSource = picked.dataSource;
+  } else {
+    const typeorm = (await loadModule(options.cwd, "typeorm")) as unknown as { DataSource: new (o: unknown) => DataSource };
+    dataSource = new typeorm.DataSource(picked.options);
+  }
+  const name = picked.name;
   const analysis = analyzeTypeOrm(await loadMetadatas(dataSource), { usersTable: options.users });
+  if (!("dataSource" in picked)) {
+    analysis.warnings.unshift(
+      `${relative(options.cwd, path)} exports DataSource options (${name}), not a DataSource. The config needs a DataSource: create one from these options and pass it with --db and --db-export`,
+    );
+  }
 
   const importFile = options.db ? resolve(options.cwd, options.db) : path;
   if (/(^|[\\/])(dist|build|out)[\\/]/.test(relative(options.cwd, importFile))) {
@@ -95,6 +109,28 @@ export async function runInit(options: InitOptions): Promise<InitResult> {
   const { analysis, config } = orm === "typeorm" ? await initTypeOrm(options, outFile) : await initDrizzle(options, outFile);
   if (!options.print) writeFileSync(outFile, config);
   return { orm, analysis, config, outFile, written: !options.print };
+}
+
+export function analysisJson(result: InitResult) {
+  const { analysis } = result;
+  return {
+    orm: result.orm,
+    users: { table: analysis.users.dbName, id: analysis.users.idColumn },
+    tables: analysis.tables
+      .map((t) => ({
+        table: t.dbName,
+        link: t.linkColumn,
+        linkKind: t.linkKind,
+        action: t.action,
+        why: t.why,
+        ...(t.fields ? { fields: t.fields } : {}),
+        ...(t.strip ? { strip: t.strip } : {}),
+        ...(t.keepLink ? { keepLink: true } : {}),
+        ...(t.after.length > 0 ? { after: [...t.after].sort() } : {}),
+      }))
+      .sort((a, b) => a.table.localeCompare(b.table)),
+    warnings: [...analysis.warnings].sort(),
+  };
 }
 
 export function summary(result: InitResult): string {

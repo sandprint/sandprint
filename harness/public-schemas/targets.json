@@ -1,0 +1,76 @@
+[
+  {
+    "name": "ai-chatbot",
+    "repo": "vercel/ai-chatbot",
+    "commit": "a8989b522fa3672a2ae52f053105e40993b36ca1",
+    "license": "Apache-2.0",
+    "orm": "drizzle",
+    "setup": ["pnpm install --ignore-scripts"],
+    "args": []
+  },
+  {
+    "name": "create-t3-app-better-auth-postgres",
+    "repo": "t3-oss/create-t3-app",
+    "commit": "4709861f7e67a15564c0460c13e7b4b6cfcae40d",
+    "license": "MIT",
+    "orm": "drizzle",
+    "dir": "cli/template/extras",
+    "setup": ["echo '{\"private\":true}' > package.json", "npm install --no-save --ignore-scripts --no-audit --no-fund drizzle-orm@0.41.0"],
+    "args": ["--schema", "src/server/db/schema-drizzle/with-better-auth-postgres.ts"]
+  },
+  {
+    "name": "create-t3-app-auth-mysql",
+    "repo": "t3-oss/create-t3-app",
+    "commit": "4709861f7e67a15564c0460c13e7b4b6cfcae40d",
+    "license": "MIT",
+    "orm": "drizzle",
+    "dir": "cli/template/extras",
+    "setup": ["echo '{\"private\":true}' > package.json", "npm install --no-save --ignore-scripts --no-audit --no-fund drizzle-orm@0.41.0"],
+    "args": ["--schema", "src/server/db/schema-drizzle/with-auth-mysql.ts"]
+  },
+  {
+    "name": "create-t3-app-better-auth-sqlite",
+    "repo": "t3-oss/create-t3-app",
+    "commit": "4709861f7e67a15564c0460c13e7b4b6cfcae40d",
+    "license": "MIT",
+    "orm": "drizzle",
+    "dir": "cli/template/extras",
+    "setup": ["echo '{\"private\":true}' > package.json", "npm install --no-save --ignore-scripts --no-audit --no-fund drizzle-orm@0.41.0"],
+    "args": ["--schema", "src/server/db/schema-drizzle/with-better-auth-sqlite.ts"]
+  },
+  {
+    "name": "zero",
+    "repo": "Mail-0/Zero",
+    "commit": "4b642dfd9890a1fdcb1b98a177fe74ca3142c445",
+    "license": "MIT",
+    "orm": "drizzle",
+    "dir": "apps/server",
+    "setup": ["cd ../.. && pnpm install --ignore-scripts --filter ./apps/server..."],
+    "args": []
+  },
+  {
+    "name": "nestjs-boilerplate",
+    "repo": "brocoders/nestjs-boilerplate",
+    "commit": "9620f159eefe38f47747d02ab162852367c5472c",
+    "license": "MIT",
+    "orm": "typeorm",
+    "setup": ["npm install --ignore-scripts --no-audit --no-fund --legacy-peer-deps", "npm run build"],
+    "env": { "DATABASE_TYPE": "postgres" },
+    "args": ["--data-source", "dist/database/data-source.js"]
+  },
+  {
+    "name": "tooljet",
+    "repo": "ToolJet/ToolJet",
+    "commit": "ac571cbc0bd89ab276ccdeaa1f92800100e03042",
+    "license": "AGPL-3.0",
+    "orm": "typeorm",
+    "dir": "server",
+    "setup": [
+      "npm ci --ignore-scripts --no-audit --no-fund --legacy-peer-deps --engine-strict=false",
+      "npx tsc -p tsconfig.build.json || true"
+    ],
+    "env": { "TS_NODE_BASEURL": "./dist" },
+    "node": ["-r", "tsconfig-paths/register"],
+    "args": ["--data-source", "dist/ormconfig.js"]
+  }
+]

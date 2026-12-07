@@ -9,3 +9,6 @@ coverage
 packages/sandprint/test/.tmp-init
 packages/sandprint/test/.demo
 packages/sandprint/test/.tmp-typeorm
+
+harness/public-schemas/.work
+packages/sandprint/test/.tmp-typeorm-options

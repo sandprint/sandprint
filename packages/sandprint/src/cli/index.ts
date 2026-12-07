@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { generateSigningKeys, verifyReceipt } from "../core/receipt.js";
-import { runInit, summary } from "../init/index.js";
+import { analysisJson, runInit, summary } from "../init/index.js";
 import type { Receipt } from "../core/types.js";
 
 const HELP = `sandprint <command>
@@ -19,6 +19,7 @@ Commands
     --db-export <name>            Name of that export. Default: db, or the DataSource export
     --out <path>                  Output file. Default: sandprint.config.ts
     --print                       Print the config instead of writing it
+    --json                        Print the analysis as JSON instead of writing a config
     --force                       Replace an existing config
   check                           Fail CI when personal data has no rule (coming in v0.1)
   replay --since <date>           Re-erase users after a backup restore (coming in v0.1)
@@ -38,6 +39,7 @@ async function main(): Promise<number> {
       "db-export": { type: "string" },
       out: { type: "string" },
       print: { type: "boolean" },
+      json: { type: "boolean" },
       force: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
@@ -78,8 +80,12 @@ async function main(): Promise<number> {
         dbExport: values["db-export"],
         out: values.out,
         force: values.force,
-        print: values.print,
+        print: values.print || values.json,
       });
+      if (values.json) {
+        console.log(JSON.stringify(analysisJson(result), null, 2));
+        return 0;
+      }
       if (values.print) console.log(result.config);
       console.error(summary(result));
       return 0;

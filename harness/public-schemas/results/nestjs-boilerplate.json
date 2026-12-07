@@ -1,0 +1,26 @@
+{
+  "repo": "https://github.com/brocoders/nestjs-boilerplate",
+  "commit": "9620f159eefe38f47747d02ab162852367c5472c",
+  "license": "MIT",
+  "dir": ".",
+  "result": {
+    "orm": "typeorm",
+    "users": {
+      "table": "user",
+      "id": "id"
+    },
+    "tables": [
+      {
+        "table": "session",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      }
+    ],
+    "warnings": [
+      "the data source import points to built code (dist/database/data-source.js). Change it to your source file, or pass --db ./src/.../data-source.ts",
+      "user.photo points to one file row per user. If that row belongs to the user, Sandprint cannot erase it yet. Delete it in your app, or keep it on purpose"
+    ]
+  }
+}

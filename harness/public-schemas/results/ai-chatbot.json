@@ -1,0 +1,39 @@
+{
+  "repo": "https://github.com/vercel/ai-chatbot",
+  "commit": "a8989b522fa3672a2ae52f053105e40993b36ca1",
+  "license": "Apache-2.0",
+  "dir": ".",
+  "result": {
+    "orm": "drizzle",
+    "users": {
+      "table": "User",
+      "id": "id"
+    },
+    "tables": [
+      {
+        "table": "Chat",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "decide",
+        "why": "not sure. Choose delete, anonymize or keep"
+      },
+      {
+        "table": "Document",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "decide",
+        "why": "not sure. Choose delete, anonymize or keep"
+      },
+      {
+        "table": "Suggestion",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "decide",
+        "why": "not sure. Choose delete, anonymize or keep"
+      }
+    ],
+    "warnings": [
+      "Chat rows are deleted, but rows with no rule still point to them (Message_v2.chatId, Vote_v2.chatId). Add rules for them, or use ON DELETE CASCADE or SET NULL on those foreign keys, or deletion can fail"
+    ]
+  }
+}

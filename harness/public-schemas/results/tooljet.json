@@ -1,0 +1,317 @@
+{
+  "repo": "https://github.com/ToolJet/ToolJet",
+  "commit": "ac571cbc0bd89ab276ccdeaa1f92800100e03042",
+  "license": "AGPL-3.0",
+  "dir": "server",
+  "result": {
+    "orm": "typeorm",
+    "users": {
+      "table": "users",
+      "id": "id"
+    },
+    "tables": [
+      {
+        "table": "ai_active_runs",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)"
+      },
+      {
+        "table": "ai_attachments",
+        "link": "userId",
+        "linkKind": "name",
+        "action": "decide",
+        "why": "not sure. Choose delete, anonymize or keep"
+      },
+      {
+        "table": "ai_conversations",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
+        "after": [
+          "user_llm_provider_changes"
+        ]
+      },
+      {
+        "table": "ai_response_votes",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "the user's own reactions, roles or memberships"
+      },
+      {
+        "table": "app_history",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "keep",
+        "why": "audit trail or history, usually kept for security or legal reasons. Confirm retention",
+        "keepLink": true
+      },
+      {
+        "table": "app_users",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "the user's membership in other rows"
+      },
+      {
+        "table": "app_versions",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "keep",
+        "why": "shared record the user only created. Kept, and the user reference is removed",
+        "strip": [
+          "app"
+        ]
+      },
+      {
+        "table": "apps",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "decide",
+        "why": "not sure. Choose delete, anonymize or keep",
+        "after": [
+          "ai_conversations",
+          "app_users",
+          "app_versions",
+          "threads",
+          "user_personal_access_tokens"
+        ]
+      },
+      {
+        "table": "audit_logs",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "keep",
+        "why": "audit trail or history, usually kept for security or legal reasons. Confirm retention",
+        "keepLink": true
+      },
+      {
+        "table": "comment_users",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "the user's membership in other rows"
+      },
+      {
+        "table": "comments",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "anonymize",
+        "why": "content other people may see or reply to",
+        "fields": {
+          "comment": "[deleted]",
+          "thread": null
+        },
+        "strip": [
+          "thread"
+        ]
+      },
+      {
+        "table": "component_users",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "the user's membership in other rows"
+      },
+      {
+        "table": "custom_component_dev_bundles",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "decide",
+        "why": "not sure. Choose delete, anonymize or keep"
+      },
+      {
+        "table": "datasource_user_token_data",
+        "link": "userId",
+        "linkKind": "name",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "folders",
+        "link": "creator",
+        "linkKind": "foreignKey",
+        "action": "keep",
+        "why": "shared record the user only created. Kept, and the user reference is removed"
+      },
+      {
+        "table": "group_admins",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "decide",
+        "why": "not sure. Choose delete, anonymize or keep"
+      },
+      {
+        "table": "group_users",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "the user's membership in other rows"
+      },
+      {
+        "table": "internal_table_migrations",
+        "link": "createdBy",
+        "linkKind": "name",
+        "action": "keep",
+        "why": "shared record the user only created. Kept, and the user reference is removed"
+      },
+      {
+        "table": "notification_recipients",
+        "link": "userId",
+        "linkKind": "name",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "onboarding_details",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "decide",
+        "why": "not sure. Choose delete, anonymize or keep"
+      },
+      {
+        "table": "organization_ai_credit_history",
+        "link": "userId",
+        "linkKind": "name",
+        "action": "keep",
+        "why": "audit trail or history, usually kept for security or legal reasons. Confirm retention",
+        "keepLink": true
+      },
+      {
+        "table": "organization_git_sync_branches",
+        "link": "createdBy",
+        "linkKind": "name",
+        "action": "keep",
+        "why": "shared record the user only created. Kept, and the user reference is removed"
+      },
+      {
+        "table": "organization_subscription_invoices",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "keep",
+        "why": "looks financial. Confirm how long the law says to keep it"
+      },
+      {
+        "table": "organization_subscriptions",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "keep",
+        "why": "looks financial. Confirm how long the law says to keep it",
+        "strip": [
+          "email"
+        ]
+      },
+      {
+        "table": "organization_users",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "the user's membership in other rows"
+      },
+      {
+        "table": "page_users",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "the user's membership in other rows"
+      },
+      {
+        "table": "query_users",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "the user's membership in other rows"
+      },
+      {
+        "table": "selfhost_customers_ai_credit_history",
+        "link": "userId",
+        "linkKind": "name",
+        "action": "keep",
+        "why": "audit trail or history, usually kept for security or legal reasons. Confirm retention",
+        "keepLink": true
+      },
+      {
+        "table": "threads",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "decide",
+        "why": "not sure. Choose delete, anonymize or keep",
+        "after": [
+          "comments"
+        ]
+      },
+      {
+        "table": "user_details",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "the user's own data, named after users"
+      },
+      {
+        "table": "user_group_permissions",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "the user's own data, named after users"
+      },
+      {
+        "table": "user_llm_provider_changes",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "the user's own data, named after users"
+      },
+      {
+        "table": "user_personal_access_tokens",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user",
+        "after": [
+          "user_sessions"
+        ]
+      },
+      {
+        "table": "user_sessions",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "workflow_approval_requests",
+        "link": "resolvedByUser",
+        "linkKind": "foreignKey",
+        "action": "keep",
+        "why": "shared record the user only created. Kept, and the user reference is removed",
+        "strip": [
+          "workflowExecution"
+        ]
+      },
+      {
+        "table": "workflow_executions",
+        "link": "user",
+        "linkKind": "foreignKey",
+        "action": "decide",
+        "why": "not sure. Choose delete, anonymize or keep",
+        "after": [
+          "workflow_approval_requests"
+        ]
+      }
+    ],
+    "warnings": [
+      "Personal data with no link to users, so Sandprint cannot erase it yet: user_ban_list (email); selfhost_customers (name, email, hostname); selfhost_customer_licenses (email)",
+      "apps rows are deleted, but rows with no rule still point to them (app_versions.app, ai_conversations.app, threads.app, app_group_permissions.app, group_apps.app). Add rules for them, or use ON DELETE CASCADE or SET NULL on those foreign keys, or deletion can fail",
+      "comments: links to users in more than one column. Sandprint uses \"user\". Check organization",
+      "createdBy has no foreign key on organization_git_sync_branches, internal_table_migrations. Sandprint guessed it holds a users id. Confirm, or remove those rules",
+      "dist/ormconfig.js exports DataSource options (ormconfig), not a DataSource. The config needs a DataSource: create one from these options and pass it with --db and --db-export",
+      "the data source import points to built code (dist/ormconfig.js). Change it to your source file, or pass --db ./src/.../data-source.ts",
+      "userId has no foreign key on organization_ai_credit_history, selfhost_customers_ai_credit_history, notification_recipients, datasource_user_token_data, ai_attachments. Sandprint guessed it holds a users id. Confirm, or remove those rules",
+      "users.avatar points to one files row per user. If that row belongs to the user, Sandprint cannot erase it yet. Delete it in your app, or keep it on purpose",
+      "workflow_executions rows are deleted, but rows with no rule still point to them (workflow_approval_requests.workflowExecution, workflow_execution_edges.workflowExecution, workflow_execution_nodes.workflowExecution). Add rules for them, or use ON DELETE CASCADE or SET NULL on those foreign keys, or deletion can fail"
+    ]
+  }
+}

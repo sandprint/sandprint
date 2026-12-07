@@ -1,0 +1,120 @@
+{
+  "repo": "https://github.com/Mail-0/Zero",
+  "commit": "4b642dfd9890a1fdcb1b98a177fe74ca3142c445",
+  "license": "MIT",
+  "dir": "apps/server",
+  "result": {
+    "orm": "drizzle",
+    "users": {
+      "table": "mail0_user",
+      "id": "id"
+    },
+    "tables": [
+      {
+        "table": "mail0_account",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "mail0_assistant_action",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)"
+      },
+      {
+        "table": "mail0_assistant_conversation",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)"
+      },
+      {
+        "table": "mail0_assistant_identity",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "mail0_assistant_link",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)"
+      },
+      {
+        "table": "mail0_connection",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)",
+        "after": [
+          "assistantAction"
+        ]
+      },
+      {
+        "table": "mail0_email_template",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)"
+      },
+      {
+        "table": "mail0_note",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "your schema already deletes these rows with the user (ON DELETE CASCADE)"
+      },
+      {
+        "table": "mail0_oauth_access_token",
+        "link": "userId",
+        "linkKind": "name",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "mail0_oauth_application",
+        "link": "userId",
+        "linkKind": "name",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "mail0_oauth_consent",
+        "link": "userId",
+        "linkKind": "name",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "mail0_session",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      },
+      {
+        "table": "mail0_user_hotkeys",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "the user's own data, named after mail0_user"
+      },
+      {
+        "table": "mail0_user_settings",
+        "link": "userId",
+        "linkKind": "foreignKey",
+        "action": "delete",
+        "why": "private to the user"
+      }
+    ],
+    "warnings": [
+      "Personal data with no link to mail0_user, so Sandprint cannot erase it yet: mail0_early_access (email)",
+      "userId has no foreign key on mail0_oauth_access_token, mail0_oauth_application, mail0_oauth_consent. Sandprint guessed it holds a mail0_user id. Confirm, or remove those rules"
+    ]
+  }
+}
