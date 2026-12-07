@@ -104,7 +104,75 @@ The receipt holds counts and IDs only, never personal data.
 
 ```bash
 npm install sandprint
+# or
+pnpm add sandprint
+yarn add sandprint
+bun add sandprint
 ```
+
+Install only what you use. Sandprint has no required dependencies:
+
+| You use | Also install |
+|---|---|
+| Drizzle | `drizzle-orm` (you already have it) |
+| Prisma | `@prisma/client` (you already have it) |
+| S3 or R2 file deletion | `@aws-sdk/client-s3` |
+| Stripe, PostHog, Resend | nothing, they use `fetch` |
+
+### Update
+
+```bash
+npm update sandprint
+# or
+pnpm update sandprint
+yarn upgrade sandprint
+bun update sandprint
+```
+
+To jump to the newest version, including major versions:
+
+```bash
+npm install sandprint@latest
+```
+
+Check your version:
+
+```bash
+npm ls sandprint
+```
+
+Read the changelog before a major update. Erase rules are safety rules, so run `preview` on a test user after every update.
+
+### Uninstall
+
+```bash
+npm uninstall sandprint
+# or
+pnpm remove sandprint
+yarn remove sandprint
+bun remove sandprint
+```
+
+Then clean up:
+
+1. Delete `sandprint.config.ts`.
+2. Remove `sandprintBeforeDelete` from your better-auth config, if you used it.
+3. Remove `npx sandprint check` from your CI.
+4. Remove `SANDPRINT_PRIVATE_KEY` and `SANDPRINT_SALT` from your environment.
+5. Decide what to do with Sandprint's tables (`sandprint_receipts`, `sandprint_jobs`, `sandprint_erased`). Keep them if you may need to prove past deletions. They hold no personal data.
+
+Uninstalling never touches your users' data.
+
+### CLI
+
+| Command | What it does |
+|---|---|
+| `npx sandprint --help` | Show all commands |
+| `npx sandprint keygen` | Create the key pair that signs receipts |
+| `npx sandprint verify <receipt.json> --key <public.pem>` | Check a receipt is signed and unchanged |
+| `npx sandprint init` | Generate `sandprint.config.ts` from your schema (coming in v0.1) |
+| `npx sandprint check` | Fail CI when personal data has no rule (coming in v0.1) |
+| `npx sandprint replay --since <date>` | Re-erase users after a backup restore (coming in v0.1) |
 
 ### Generate your config
 
@@ -132,7 +200,7 @@ import * as t from "./schema";
 
 export const sandprint = defineSandprint({
   db: drizzleAdapter(db),
-  user: { table: t.users, id: t.users.id, email: t.users.email },
+  user: { link: t.users.id },
 
   tables: {
     sessions: { link: t.sessions.userId, action: "delete" },
@@ -143,7 +211,12 @@ export const sandprint = defineSandprint({
       fields: { body: "[deleted]", authorName: "Deleted user" },
     },
     workspaceMembers: { link: t.workspaceMembers.userId, action: "delete" },
-    workspaces: { link: t.workspaces.ownerId, action: "transferOrDelete" },
+    workspaces: {
+      link: t.workspaces.ownerId,
+      action: "transferOrDelete",
+      after: ["workspaceMembers"],
+      resolve: async ({ userId, tx }) => "delete",
+    },
     invoices: {
       link: t.invoices.userId,
       action: "keep",
@@ -153,19 +226,26 @@ export const sandprint = defineSandprint({
     files: {
       link: t.files.ownerId,
       action: "delete",
-      storage: s3({ bucket: "uploads", key: (row) => row.path }),
+      storage: s3({ bucket: "uploads", key: (row) => row.path as string }),
     },
   },
 
   services: [
-    stripe({ apiKey: process.env.STRIPE_SECRET_KEY, customerId: (u) => u.stripeCustomerId }),
-    posthog({ apiKey: process.env.POSTHOG_API_KEY, distinctId: (u) => u.id }),
-    resend({ apiKey: process.env.RESEND_API_KEY }),
+    stripe({ apiKey: process.env.STRIPE_SECRET_KEY!, customerId: (u) => u.stripeCustomerId as string }),
+    posthog({ apiKey: process.env.POSTHOG_API_KEY!, projectId: "12345", distinctId: (u) => u.id as string }),
+    resend({ apiKey: process.env.RESEND_API_KEY! }),
   ],
 
-  receipts: { signingKey: process.env.SANDPRINT_SIGNING_KEY },
+  receipts: {
+    privateKey: process.env.SANDPRINT_PRIVATE_KEY!,
+    salt: process.env.SANDPRINT_SALT!,
+  },
 });
 ```
+
+Create the signing keys once with `npx sandprint keygen`.
+
+`after` tells Sandprint to process a table after others, for example workspaces after their members.
 
 Tables with no direct link to the user can use a path:
 
@@ -220,21 +300,24 @@ const status = await sandprint.status(receipt.id);
 
 ```ts
 import { betterAuth } from "better-auth";
-import { sandprintPlugin } from "sandprint/better-auth";
+import { sandprintBeforeDelete } from "sandprint/better-auth";
 import { sandprint } from "./sandprint.config";
 
 export const auth = betterAuth({
-  user: { deleteUser: { enabled: true } },
-  plugins: [sandprintPlugin(sandprint)],
+  user: {
+    deleteUser: {
+      enabled: true,
+      beforeDelete: sandprintBeforeDelete(sandprint, {
+        onReceipt: (receipt) => saveReceipt(receipt),
+      }),
+    },
+  },
 });
 ```
 
-When a user deletes their account through better-auth, Sandprint runs the full erase: sessions, all your app tables and every connected service.
+When a user deletes their account through better-auth, Sandprint runs the full erase first: all your app tables and every connected service. Add better-auth's own tables (`session`, `account`) to your Sandprint config.
 
-The plugin also adds two endpoints:
-
-- `POST /sandprint/export` lets a signed-in user download their data
-- `GET /sandprint/status/:id` lets them see deletion progress
+A full plugin with export and status endpoints is planned.
 
 ---
 
@@ -304,16 +387,20 @@ import { defineConnector } from "sandprint";
 
 export const myCrm = defineConnector({
   name: "my-crm",
-  async erase(user, ctx) {
-    await ctx.fetch(`https://api.mycrm.com/contacts/${user.email}`, { method: "DELETE" });
-    return { status: "confirmed" };
+  identify: (user) => user.email as string,
+  async erase(email, ctx) {
+    const res = await ctx.fetch(`https://api.mycrm.com/contacts/${email}`, { method: "DELETE" });
+    if (!res.ok && res.status !== 404) throw new Error(`my-crm responded ${res.status}`);
+    return { state: "confirmed" };
   },
-  async export(user, ctx) {
-    const res = await ctx.fetch(`https://api.mycrm.com/contacts/${user.email}`);
+  async export(email, ctx) {
+    const res = await ctx.fetch(`https://api.mycrm.com/contacts/${email}`);
     return res.json();
   },
 });
 ```
+
+Throw on errors. Sandprint retries and records the final state on the receipt.
 
 ---
 
@@ -336,6 +423,69 @@ The database part rolls back fully. Service jobs retry and resume. The receipt s
 - v0.1: Drizzle, Prisma, Stripe, S3/R2, PostHog, Resend, better-auth plugin, CLI (`init`, `check`, `replay`)
 - v0.2: Kysely, Segment, Mixpanel, Amplitude, Intercom, free-text scan for emails in JSON and text columns
 - Sandprint Cloud: request tracking with legal deadlines, receipt storage, auditor reports
+
+## Development
+
+Requires Node.js 20+ and pnpm (run `corepack enable` once).
+
+```bash
+git clone https://github.com/elayneh/sandprint.git
+cd sandprint
+pnpm install
+```
+
+| Command | What it does |
+|---|---|
+| `pnpm test` | Run all tests against a real Postgres (PGlite), no Docker needed |
+| `pnpm test:watch` | Re-run tests on every change |
+| `pnpm typecheck` | Check types without building |
+| `pnpm build` | Build the package into `packages/sandprint/dist` |
+| `pnpm dev` | Rebuild on every change |
+| `pnpm clean` | Remove build output |
+| `pnpm reset` | Remove build output and all `node_modules`, then reinstall |
+| `pnpm outdated -r` | List dependencies with newer versions |
+| `pnpm update -r` | Update dependencies within allowed ranges |
+| `pnpm update -r --latest` | Update dependencies to their latest versions |
+
+Try the CLI locally:
+
+```bash
+pnpm build
+node packages/sandprint/dist/cli/index.js --help
+```
+
+Test the package in another app before publishing:
+
+```bash
+cd packages/sandprint
+pnpm pack
+# in your app:
+npm install /path/to/sandprint-0.0.1.tgz
+```
+
+### Release
+
+```bash
+pnpm test && pnpm typecheck && pnpm build
+cd packages/sandprint
+npm version patch        # or minor, major
+npm publish --otp=<code>
+git push --follow-tags
+```
+
+Project layout:
+
+```
+packages/sandprint/
+  src/core/         engine, ordering, receipts, types
+  src/drizzle/      Drizzle adapter
+  src/prisma/       Prisma adapter
+  src/connectors/   stripe, s3, posthog, resend, manual
+  src/better-auth/  better-auth helper
+  src/cli/          sandprint command
+  test/
+docs/PRD.md
+```
 
 ## License
 

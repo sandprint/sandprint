@@ -1,0 +1,24 @@
+import { defineConfig } from "tsup";
+
+export default defineConfig([
+  {
+    entry: {
+      index: "src/index.ts",
+      "drizzle/index": "src/drizzle/index.ts",
+      "prisma/index": "src/prisma/index.ts",
+      "connectors/index": "src/connectors/index.ts",
+      "better-auth/index": "src/better-auth/index.ts",
+    },
+    format: ["esm", "cjs"],
+    dts: true,
+    clean: true,
+    sourcemap: true,
+    external: ["drizzle-orm", "@aws-sdk/client-s3"],
+  },
+  {
+    entry: { "cli/index": "src/cli/index.ts" },
+    format: ["esm"],
+    banner: { js: "#!/usr/bin/env node" },
+    sourcemap: true,
+  },
+]);

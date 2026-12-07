@@ -1,0 +1,91 @@
+{
+  "name": "sandprint",
+  "version": "0.0.1",
+  "description": "Remove a user's digital footprint from your app. Every table, every service, with proof.",
+  "license": "MIT",
+  "author": "Belayneh Getachew",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/elayneh/sandprint.git"
+  },
+  "homepage": "https://github.com/elayneh/sandprint#readme",
+  "bugs": "https://github.com/elayneh/sandprint/issues",
+  "keywords": [
+    "gdpr",
+    "privacy",
+    "data-deletion",
+    "right-to-erasure",
+    "dsar",
+    "drizzle",
+    "prisma",
+    "better-auth",
+    "typescript"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./drizzle": {
+      "types": "./dist/drizzle/index.d.ts",
+      "import": "./dist/drizzle/index.js",
+      "require": "./dist/drizzle/index.cjs"
+    },
+    "./prisma": {
+      "types": "./dist/prisma/index.d.ts",
+      "import": "./dist/prisma/index.js",
+      "require": "./dist/prisma/index.cjs"
+    },
+    "./connectors": {
+      "types": "./dist/connectors/index.d.ts",
+      "import": "./dist/connectors/index.js",
+      "require": "./dist/connectors/index.cjs"
+    },
+    "./better-auth": {
+      "types": "./dist/better-auth/index.d.ts",
+      "import": "./dist/better-auth/index.js",
+      "require": "./dist/better-auth/index.cjs"
+    }
+  },
+  "bin": {
+    "sandprint": "./dist/cli/index.js"
+  },
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "dev": "tsup --watch",
+    "clean": "rm -rf dist",
+    "prepublishOnly": "pnpm test && pnpm typecheck && pnpm build"
+  },
+  "peerDependencies": {
+    "@aws-sdk/client-s3": ">=3",
+    "drizzle-orm": ">=0.36"
+  },
+  "peerDependenciesMeta": {
+    "@aws-sdk/client-s3": {
+      "optional": true
+    },
+    "drizzle-orm": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@aws-sdk/client-s3": "^3.700.0",
+    "@electric-sql/pglite": "^0.2.14",
+    "drizzle-orm": "^0.38.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
