@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO="${1:-elayneh/sandprint}"
-ADMIN='[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}]'
+REPO="${1:-sandprint/sandprint}"
 
 echo "Merge settings: squash only, delete branches after merge"
 gh api -X PATCH "repos/$REPO" --silent \
@@ -57,33 +56,20 @@ gh api -X POST "repos/$REPO/rulesets" --silent --input - <<JSON
     }},
     {"type": "required_status_checks", "parameters": {
       "strict_required_status_checks_policy": true,
-      "required_status_checks": [{"context": "test (20)"}, {"context": "test (22)"}]
+      "required_status_checks": [{"context": "test (24)"}, {"context": "test (26)"}]
     }}
   ]
 }
 JSON
 
-echo "Ruleset: only the repository admin can update main"
+echo "Ruleset: release tags cannot be moved or deleted"
 gh api -X POST "repos/$REPO/rulesets" --silent --input - <<JSON
 {
-  "name": "main: only admin can merge",
-  "target": "branch",
-  "enforcement": "active",
-  "bypass_actors": $ADMIN,
-  "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
-  "rules": [{"type": "update"}]
-}
-JSON
-
-echo "Ruleset: only the repository admin can create, move or delete release tags"
-gh api -X POST "repos/$REPO/rulesets" --silent --input - <<JSON
-{
-  "name": "release tags: admin only",
+  "name": "release tags: no moving or deleting",
   "target": "tag",
   "enforcement": "active",
-  "bypass_actors": $ADMIN,
   "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
-  "rules": [{"type": "creation"}, {"type": "update"}, {"type": "deletion"}, {"type": "non_fast_forward"}]
+  "rules": [{"type": "update"}, {"type": "deletion"}, {"type": "non_fast_forward"}]
 }
 JSON
 

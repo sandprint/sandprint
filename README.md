@@ -426,10 +426,10 @@ The database part rolls back fully. Service jobs retry and resume. The receipt s
 
 ## Development
 
-Requires Node.js 20+ and pnpm (run `corepack enable` once).
+Requires Node.js 24+ (26 recommended, see `.nvmrc`) and pnpm (run `corepack enable` once).
 
 ```bash
-git clone https://github.com/elayneh/sandprint.git
+git clone https://github.com/sandprint/sandprint.git
 cd sandprint
 pnpm install
 ```
@@ -481,7 +481,7 @@ git push
 
 3. The Release workflow tests, builds and publishes to npm with provenance. A tag with a dash, like `v0.1.0-beta.1`, publishes under the `next` tag instead of `latest`.
 
-Every push and pull request runs the CI workflow: typecheck, tests and build on Node 20 and 22.
+Every push and pull request runs the CI workflow: typecheck, tests and build on Node 24 and 26.
 
 ## License
 
