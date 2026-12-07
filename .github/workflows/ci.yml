@@ -25,4 +25,5 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - run: npm install -g npm@latest
       - run: node scripts/check-package.mjs

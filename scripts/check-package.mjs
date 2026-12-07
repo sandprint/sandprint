@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), "../packages/sandprint");
 const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-const [packed] = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+const output = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+const packed = Array.isArray(output) ? output[0] : output[pkg.name] ?? output;
 const files = new Set(packed.files.map((f) => f.path));
 
 const targets = (value) => (typeof value === "string" ? [value] : Object.values(value).flatMap(targets));
