@@ -1,0 +1,69 @@
+import { getTableColumns, getTableName, is, Table, type Column } from "drizzle-orm";
+import { getTableConfig as mysqlConfig, MySqlTable } from "drizzle-orm/mysql-core";
+import { getTableConfig as pgConfig, PgTable } from "drizzle-orm/pg-core";
+import { getTableConfig as sqliteConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
+import { analyzeModel, type Analysis, type AnalyzeOptions, type ModelTable } from "./model.js";
+
+export type { Analysis, AnalyzedTable, AnalyzeOptions, SuggestedAction } from "./model.js";
+
+export interface SchemaSource {
+  importPath: string;
+  module: Record<string, unknown>;
+}
+
+interface Reference {
+  columns: Column[];
+  foreignTable: Table;
+}
+
+function referencesOf(table: Table): Reference[] {
+  const config = is(table, PgTable)
+    ? pgConfig(table)
+    : is(table, MySqlTable)
+      ? mysqlConfig(table)
+      : is(table, SQLiteTable)
+        ? sqliteConfig(table)
+        : null;
+  return config ? config.foreignKeys.map((fk) => fk.reference() as Reference) : [];
+}
+
+export function drizzleModel(sources: SchemaSource[]): ModelTable[] {
+  const found: { model: ModelTable; table: Table; columns: Record<string, Column> }[] = [];
+  const seen = new Set<Table>();
+
+  sources.forEach((source, index) => {
+    for (const [exportName, value] of Object.entries(source.module)) {
+      if (!is(value, Table) || seen.has(value)) continue;
+      seen.add(value);
+      const columns = getTableColumns(value);
+      found.push({
+        table: value,
+        columns,
+        model: {
+          source: index,
+          ref: exportName,
+          dbName: getTableName(value),
+          columns: Object.entries(columns).map(([key, c]) => ({ key, dbName: c.name, primary: c.primary })),
+          foreignKeys: [],
+        },
+      });
+    }
+  });
+
+  for (const entry of found) {
+    for (const ref of referencesOf(entry.table)) {
+      const target = found.find((f) => f.table === ref.foreignTable);
+      const column = ref.columns[0];
+      const key = column ? Object.entries(entry.columns).find(([, c]) => c === column)?.[0] : undefined;
+      if (target && key) entry.model.foreignKeys.push({ columnKey: key, target: target.model });
+    }
+  }
+
+  return found.map((f) => f.model);
+}
+
+export function analyzeSchema(sources: SchemaSource[], options: AnalyzeOptions = {}): Analysis {
+  const model = drizzleModel(sources);
+  if (model.length === 0) throw new Error("Sandprint: no Drizzle tables found in your schema");
+  return analyzeModel(model, options);
+}

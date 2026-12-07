@@ -1,0 +1,247 @@
+import { orderTables } from "../core/graph.js";
+
+export type SuggestedAction = "delete" | "anonymize" | "keep" | "transferOrDelete" | "decide";
+
+export interface ModelColumn {
+  key: string;
+  dbName: string;
+  primary: boolean;
+}
+
+export interface ModelTable {
+  source: number;
+  ref: string;
+  dbName: string;
+  junction?: boolean;
+  columns: ModelColumn[];
+  foreignKeys: { columnKey: string; target: ModelTable }[];
+}
+
+export interface AnalyzedTable {
+  source: number;
+  key: string;
+  ref: string;
+  dbName: string;
+  linkColumn: string;
+  linkKind: "foreignKey" | "name";
+  action: SuggestedAction;
+  why: string;
+  fields?: Record<string, string | null>;
+  strip?: string[];
+  keepLink?: boolean;
+  after: string[];
+}
+
+export interface Analysis {
+  users: { source: number; ref: string; dbName: string; idColumn: string };
+  tables: AnalyzedTable[];
+  warnings: string[];
+}
+
+export interface AnalyzeOptions {
+  usersTable?: string;
+  keyBy?: "ref" | "dbName";
+}
+
+const PERSONAL = /(^|_)(e?mail|email_?address|phone|phone_?number|mobile|tel|first_?name|last_?name|full_?name|given_?name|family_?name|middle_?name|(author|user|customer|sender|recipient|owner|contact|member|client|patient|employee)_?name|username|nickname|address|street|address_?line\d?|city|zip|postal_?code|postcode|ip|ip_?address|user_?agent|birth|birthday|birth_?date|dob|date_?of_?birth|national_?id|ssn|tax_?id|passport|avatar|avatar_?url|photo|profile_?(image|photo|picture)|bio|latitude|longitude|lat|lng|gender)$/i;
+const PERSON_ONLY = /(^|_)(name|display_?name|image|location|picture)$/i;
+const PERSON_TABLE = /(^|_)(users?|(user|member|customer)_?profiles?|profiles|contacts?|customers?|clients?|members?|persons?|people|employees?|staff|patients?|leads?|subscribers?|applicants?|candidates?|guests?|attendees?|authors?|accounts?)$/i;
+const CONTENT = /(^|_)(body|content|text|message|comment|note|description)$/i;
+const OWNER_LINK = /^(user|author|owner|creator|member|account|customer|client)(_?id)?$/i;
+const AUDIT_LINK = /^(created|updated|modified|last_?modified|deleted|approved|reviewed|archived)_?by(_?id)?$/i;
+const AUDIT_TABLE = /audit|log|event|history|activity|trail/i;
+const FINANCIAL = /invoice|payment|order|purchase|sale|transaction|receipt|charge|refund|billing|ledger|tax|payout/i;
+const AUTH_AND_PRIVATE = /session|account|token|verification|api_?key|passkey|authenticator|webauthn|credential|oauth|identit|two_?factor|mfa|recovery|challenge|otp|device|notification|preference|setting|config|profile|address|draft|bookmark|favorite|search|cart|basket|wishlist/i;
+const REACTIONS = /like|reaction|vote|follow|subscription|membership|member|user_?role|block|mute/i;
+const SHARED_CONTENT = /comment|message|reply|replies|review|answer|post|thread_?item|chat/i;
+const SHARED_SPACE = /workspace|team|organization|org|project|group|channel|board|space|server|community|company/i;
+
+function snake(name: string): string {
+  return name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+}
+
+function tableWords(table: ModelTable): string[] {
+  return [snake(table.dbName), snake(table.ref)];
+}
+
+function isPersonTable(table: ModelTable): boolean {
+  return tableWords(table).some((w) => PERSON_TABLE.test(w));
+}
+
+function isPersonal(column: ModelColumn, table?: ModelTable): boolean {
+  if (PERSONAL.test(snake(column.key)) || PERSONAL.test(column.dbName)) return true;
+  return Boolean(table && isPersonTable(table)) && (PERSON_ONLY.test(snake(column.key)) || PERSON_ONLY.test(column.dbName));
+}
+
+function isOwnerLink(column: ModelColumn): boolean {
+  return OWNER_LINK.test(snake(column.key)) || OWNER_LINK.test(column.dbName);
+}
+
+function isAuditLink(column: ModelColumn): boolean {
+  return AUDIT_LINK.test(snake(column.key)) || AUDIT_LINK.test(column.dbName);
+}
+
+function singular(word: string): string {
+  return word.replace(/ies$/, "y").replace(/s$/, "");
+}
+
+function impliedTarget(column: ModelColumn): string {
+  if (isAuditLink(column)) return "user";
+  const word = snake(column.key).replace(/_?id$/, "");
+  return /^(author|owner|creator)$/.test(word) ? "user" : word;
+}
+
+function pointsElsewhere(column: ModelColumn, users: ModelTable, tables: ModelTable[]): boolean {
+  const target = impliedTarget(column);
+  const usersNames = tableWords(users).map(singular);
+  if (usersNames.some((n) => n === target || n.endsWith(`_${target}`))) return false;
+  return tables.some((t) => t !== users && tableWords(t).map(singular).some((n) => n === target || n.endsWith(`_${target}`)));
+}
+
+function pickUsers(tables: ModelTable[], wanted?: string): ModelTable {
+  if (wanted) {
+    const match = tables.find((t) => t.ref === wanted || t.dbName === wanted);
+    if (!match) throw new Error(`Sandprint: no table named "${wanted}" in your schema`);
+    return match;
+  }
+  const match = tables.find((t) => /^(users?|app_?users?|members?)$/i.test(t.dbName) || /^users?$/i.test(t.ref));
+  if (!match) throw new Error("Sandprint: could not find your users table. Pass it with --users <name>");
+  return match;
+}
+
+function suggest(table: ModelTable, linkKey: string): Pick<AnalyzedTable, "action" | "why" | "fields" | "strip" | "keepLink"> {
+  const name = tableWords(table).join(" ");
+  const others = table.columns.filter((c) => c.key !== linkKey && !c.primary);
+  const personal = others.filter((c) => isPersonal(c, table));
+  const link = table.columns.find((c) => c.key === linkKey);
+
+  if (table.junction) return { action: "delete", why: "link table between the user and other rows" };
+  if (link && isAuditLink(link)) {
+    if (AUDIT_TABLE.test(name)) {
+      return { action: "keep", why: "audit trail, usually kept for security or legal reasons. Confirm retention", keepLink: true };
+    }
+    return { action: "keep", why: "shared record the user only created. Kept, and the user reference is removed", strip: personal.map((c) => c.key) };
+  }
+  if (FINANCIAL.test(name)) {
+    return { action: "keep", why: "looks financial. Confirm how long the law says to keep it", strip: personal.map((c) => c.key) };
+  }
+  if (/owner|creator/i.test(linkKey) && SHARED_SPACE.test(name)) {
+    return { action: "transferOrDelete", why: "shared space owned by the user. Decide who takes it over" };
+  }
+  if (AUTH_AND_PRIVATE.test(name)) return { action: "delete", why: "private to the user" };
+  if (REACTIONS.test(name)) return { action: "delete", why: "the user's own reactions, roles or memberships" };
+  if (SHARED_CONTENT.test(name)) {
+    const fields: Record<string, string | null> = {};
+    for (const c of others) {
+      if (CONTENT.test(snake(c.key)) || CONTENT.test(c.dbName)) fields[c.key] = "[deleted]";
+      else if (isPersonal(c, table)) fields[c.key] = /name/i.test(c.key) ? "Deleted user" : null;
+    }
+    if (Object.keys(fields).length > 0) return { action: "anonymize", why: "content other people may see or reply to", fields };
+  }
+  return { action: "decide", why: "not sure. Choose delete, anonymize or keep" };
+}
+
+function group(map: Map<string, string[]>, key: string, value: string): void {
+  const list = map.get(key) ?? [];
+  if (!list.includes(value)) list.push(value);
+  map.set(key, list);
+}
+
+export function analyzeModel(tables: ModelTable[], options: AnalyzeOptions = {}): Analysis {
+  if (tables.length === 0) throw new Error("Sandprint: no tables found in your schema");
+
+  const users = pickUsers(tables, options.usersTable);
+  const idColumn = users.columns.find((c) => c.primary)?.key ?? users.columns.find((c) => c.key === "id")?.key;
+  if (!idColumn) throw new Error(`Sandprint: table "${users.dbName}" has no primary key`);
+
+  const warnings: string[] = [];
+  const noForeignKey = new Map<string, string[]>();
+  const extraStamps = new Map<string, string[]>();
+  const unlinkedPersonal: string[] = [];
+  const linked: { table: ModelTable; linkKey: string; linkKind: AnalyzedTable["linkKind"] }[] = [];
+
+  for (const table of tables) {
+    if (table === users) continue;
+    const toUsers = table.foreignKeys.filter((fk) => fk.target === users);
+    if (toUsers.length > 0) {
+      const isAudit = (key: string) => AUDIT_LINK.test(snake(key));
+      const preferred = toUsers.find((fk) => /^user/i.test(fk.columnKey)) ?? toUsers.find((fk) => !isAudit(fk.columnKey)) ?? toUsers[0]!;
+      linked.push({ table, linkKey: preferred.columnKey, linkKind: "foreignKey" });
+      if (toUsers.length > 1) {
+        const rest = toUsers.filter((fk) => fk !== preferred).map((fk) => fk.columnKey).join(", ");
+        warnings.push(`${table.dbName}: links to ${users.dbName} in more than one column. Sandprint uses "${preferred.columnKey}". Check ${rest}`);
+      }
+      continue;
+    }
+    const candidates = table.columns.filter(
+      (c) => !c.primary && !table.foreignKeys.some((fk) => fk.columnKey === c.key) && !pointsElsewhere(c, users, tables),
+    );
+    const byName = candidates.find(isOwnerLink) ?? candidates.find(isAuditLink);
+    if (byName) {
+      linked.push({ table, linkKey: byName.key, linkKind: "name" });
+      group(noForeignKey, byName.key, table.dbName);
+      const otherStamps = candidates.filter((c) => c !== byName && isAuditLink(c)).map((c) => c.key);
+      if (otherStamps.length > 0 && isAuditLink(byName) && !AUDIT_TABLE.test(tableWords(table).join(" "))) {
+        group(extraStamps, `${otherStamps.join(", ")}|${byName.key}`, table.dbName);
+      }
+      continue;
+    }
+    const personal = table.columns.filter((c) => isPersonal(c, table)).map((c) => c.key);
+    if (personal.length > 0) unlinkedPersonal.push(`${table.dbName} (${personal.join(", ")})`);
+  }
+
+  if (unlinkedPersonal.length > 0) {
+    warnings.push(`Personal data with no link to ${users.dbName}, so Sandprint cannot erase it yet: ${unlinkedPersonal.join("; ")}`);
+  }
+  for (const [column, names] of noForeignKey) {
+    warnings.push(`${column} has no foreign key on ${names.join(", ")}. Sandprint guessed it holds a ${users.dbName} id. Confirm, or remove those rules`);
+  }
+  for (const [key, names] of extraStamps) {
+    const [stamps, cleared] = key.split("|");
+    warnings.push(`${stamps} on ${names.join(", ")} can also hold this user's id. Sandprint only clears ${cleared}. Add rules if those must be cleared too`);
+  }
+
+  const keyOf = (t: ModelTable) => (options.keyBy === "dbName" ? t.dbName : t.ref);
+  const result = new Map<ModelTable, AnalyzedTable>(
+    linked.map(({ table, linkKey, linkKind }) => [
+      table,
+      { source: table.source, key: keyOf(table), ref: table.ref, dbName: table.dbName, linkColumn: linkKey, linkKind, after: [], ...suggest(table, linkKey) },
+    ]),
+  );
+  const removesRows = (t: AnalyzedTable) => t.action === "delete" || t.action === "transferOrDelete" || t.action === "decide";
+  const blockers = new Map<string, string[]>();
+
+  for (const { table: child } of linked) {
+    const childRule = result.get(child)!;
+    for (const fk of child.foreignKeys) {
+      const parent = result.get(fk.target);
+      if (!parent || fk.target === child || !removesRows(parent)) continue;
+      if (!parent.after.includes(childRule.key)) parent.after.push(childRule.key);
+      if ((childRule.action === "keep" || childRule.action === "anonymize") && fk.columnKey !== childRule.linkColumn) {
+        childRule.strip = [...new Set([...(childRule.strip ?? []), fk.columnKey])];
+        if (childRule.action === "anonymize") childRule.fields = { ...childRule.fields, [fk.columnKey]: null };
+      }
+      group(blockers, fk.target.dbName, `${child.dbName}.${fk.columnKey}`);
+    }
+  }
+  for (const table of tables) {
+    if (table === users || result.has(table)) continue;
+    for (const fk of table.foreignKeys) {
+      const parent = result.get(fk.target);
+      if (parent && removesRows(parent)) group(blockers, fk.target.dbName, `${table.dbName}.${fk.columnKey}`);
+    }
+  }
+  for (const [parent, refs] of blockers) {
+    warnings.push(`${parent} rows are deleted, but other users' rows may still point to them (${refs.join(", ")}). Use ON DELETE CASCADE or SET NULL on those foreign keys, or deletion can fail`);
+  }
+
+  for (const rule of result.values()) {
+    if (rule.action === "keep" && rule.strip?.length === 0) delete rule.strip;
+  }
+
+  const list = [...result.values()];
+  const order = orderTables(Object.fromEntries(list.map((t) => [t.key, { after: t.after }])));
+  list.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+
+  return { users: { source: users.source, ref: users.ref, dbName: users.dbName, idColumn }, tables: list, warnings };
+}

@@ -31,7 +31,8 @@ function makeTx(client: unknown): DbTx<PrismaLink> {
   return {
     count: (l, userId) => delegate(l.model).count({ where: { [l.field]: userId } }),
     select: (l, userId) => delegate(l.model).findMany({ where: { [l.field]: userId } }),
-    update: async (l, userId, values) => (await delegate(l.model).updateMany({ where: { [l.field]: userId }, data: values })).count,
+    update: async (l, userId, values, options) =>
+      (await delegate(l.model).updateMany({ where: { [l.field]: userId }, data: options?.unlink ? { ...values, [l.field]: null } : values })).count,
     delete: async (l, userId) => (await delegate(l.model).deleteMany({ where: { [l.field]: userId } })).count,
   };
 }

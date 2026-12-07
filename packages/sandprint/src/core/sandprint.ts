@@ -64,7 +64,35 @@ function summarize(plan: Omit<Plan, "summary">): string {
   return lines.join("\n");
 }
 
+export class ConfigError extends Error {
+  constructor(message: string) {
+    super(`Sandprint config: ${message}`);
+    this.name = "ConfigError";
+  }
+}
+
+const ACTIONS = new Set(["delete", "anonymize", "keep", "transferOrDelete"]);
+
+function validate<L>(config: SandprintConfig<L>): void {
+  if (!config.receipts?.privateKey) throw new ConfigError("receipts.privateKey is missing. Create one with `npx sandprint keygen`");
+  if (!config.receipts?.salt) throw new ConfigError("receipts.salt is missing");
+  for (const [name, rule] of Object.entries(config.tables) as [string, { action: string; reason?: string; fields?: object; resolve?: unknown; link?: unknown }][]) {
+    if (!ACTIONS.has(rule.action)) {
+      throw new ConfigError(`table "${name}" has action "${rule.action}". Choose delete, anonymize, keep or transferOrDelete`);
+    }
+    if (rule.link === undefined || rule.link === null) throw new ConfigError(`table "${name}" has no link`);
+    if (rule.action === "keep" && !rule.reason) throw new ConfigError(`table "${name}" is kept but has no reason`);
+    if (rule.action === "anonymize" && (!rule.fields || Object.keys(rule.fields).length === 0)) {
+      throw new ConfigError(`table "${name}" is anonymized but has no fields`);
+    }
+    if (rule.action === "transferOrDelete" && typeof rule.resolve !== "function") {
+      throw new ConfigError(`table "${name}" needs a resolve() function`);
+    }
+  }
+}
+
 export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
+  validate(config);
   const { db, tables, user } = config;
   const services: Connector[] = config.services ?? [];
   const order = orderTables(tables);
@@ -110,13 +138,13 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
             break;
           }
           case "anonymize": {
-            results.push({ table, action: "anonymize", rows: await tx.update(rule.link, userId, rule.fields) });
+            results.push({ table, action: "anonymize", rows: await tx.update(rule.link, userId, rule.fields, { unlink: !rule.keepLink }) });
             break;
           }
           case "keep": {
             const strip = rule.strip ?? [];
-            const rows = strip.length > 0
-              ? await tx.update(rule.link, userId, Object.fromEntries(strip.map((f) => [f, null])))
+            const rows = strip.length > 0 || !rule.keepLink
+              ? await tx.update(rule.link, userId, Object.fromEntries(strip.map((f) => [f, null])), { unlink: !rule.keepLink })
               : await tx.count(rule.link, userId);
             results.push({ table, action: "keep", rows, reason: rule.reason, stripped: strip.length > 0 ? strip : undefined });
             break;

@@ -7,7 +7,7 @@ export type TransferOutcome = "transferred" | "delete" | "needs_decision";
 export interface DbTx<L> {
   count(link: L, userId: string): Promise<number>;
   select(link: L, userId: string): Promise<Row[]>;
-  update(link: L, userId: string, values: Row): Promise<number>;
+  update(link: L, userId: string, values: Row, options?: { unlink?: boolean }): Promise<number>;
   delete(link: L, userId: string): Promise<number>;
 }
 
@@ -34,12 +34,14 @@ export interface DeleteRule<L> extends BaseRule<L> {
 export interface AnonymizeRule<L> extends BaseRule<L> {
   action: "anonymize";
   fields: Row;
+  keepLink?: boolean;
 }
 
 export interface KeepRule<L> extends BaseRule<L> {
   action: "keep";
   reason: string;
   strip?: string[];
+  keepLink?: boolean;
 }
 
 export interface TransferOrDeleteRule<L> extends BaseRule<L> {

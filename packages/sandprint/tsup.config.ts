@@ -6,6 +6,7 @@ export default defineConfig([
       index: "src/index.ts",
       "drizzle/index": "src/drizzle/index.ts",
       "prisma/index": "src/prisma/index.ts",
+      "typeorm/index": "src/typeorm/index.ts",
       "connectors/index": "src/connectors/index.ts",
       "better-auth/index": "src/better-auth/index.ts",
     },
@@ -13,12 +14,13 @@ export default defineConfig([
     dts: true,
     clean: true,
     sourcemap: true,
-    external: ["drizzle-orm", "@aws-sdk/client-s3"],
+    external: ["drizzle-orm", "typeorm", "@aws-sdk/client-s3"],
   },
   {
     entry: { "cli/index": "src/cli/index.ts" },
     format: ["esm"],
     banner: { js: "#!/usr/bin/env node" },
     sourcemap: true,
+    external: ["drizzle-orm", "typeorm", "jiti"],
   },
 ]);

@@ -11,14 +11,16 @@
   "homepage": "https://github.com/sandprint/sandprint#readme",
   "bugs": "https://github.com/sandprint/sandprint/issues",
   "keywords": [
-    "gdpr",
-    "privacy",
-    "data-deletion",
-    "right-to-erasure",
-    "dsar",
-    "drizzle",
-    "prisma",
     "better-auth",
+    "data-deletion",
+    "drizzle",
+    "dsar",
+    "gdpr",
+    "nestjs",
+    "prisma",
+    "privacy",
+    "right-to-erasure",
+    "typeorm",
     "typescript"
   ],
   "type": "module",
@@ -54,6 +56,11 @@
       "types": "./dist/better-auth/index.d.ts",
       "import": "./dist/better-auth/index.js",
       "require": "./dist/better-auth/index.cjs"
+    },
+    "./typeorm": {
+      "types": "./dist/typeorm/index.d.ts",
+      "import": "./dist/typeorm/index.js",
+      "require": "./dist/typeorm/index.cjs"
     }
   },
   "bin": {
@@ -70,7 +77,8 @@
   },
   "peerDependencies": {
     "@aws-sdk/client-s3": ">=3",
-    "drizzle-orm": ">=0.36"
+    "drizzle-orm": ">=0.36",
+    "typeorm": ">=0.3"
   },
   "peerDependenciesMeta": {
     "@aws-sdk/client-s3": {
@@ -78,14 +86,24 @@
     },
     "drizzle-orm": {
       "optional": true
+    },
+    "typeorm": {
+      "optional": true
     }
   },
   "devDependencies": {
     "@aws-sdk/client-s3": "^3.1185.0",
     "@electric-sql/pglite": "^0.6.1",
-    "drizzle-orm": "^0.45.4"
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1",
+    "reflect-metadata": "^0.2.2",
+    "sql.js": "^1.17.0",
+    "typeorm": "^1.1.4"
   },
   "engines": {
     "node": ">=24"
+  },
+  "dependencies": {
+    "jiti": "^2.7.0"
   }
 }

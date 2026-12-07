@@ -4,8 +4,6 @@ Every print your users leave, cleared. Every table, every service, with proof.
 
 Every user leaves a sandprint in your app: rows in your tables, files in storage, records in Stripe and analytics. Sandprint makes sure it washes away.
 
-> Status: early development. The API below is the planned v0.1 design and may change.
-
 ---
 
 ## The problem
@@ -64,6 +62,8 @@ Each table gets one action:
 | `anonymize` | Keeps the row, blanks personal fields | comments in a shared thread |
 | `keep` | Keeps the row for a legal reason, strips extra fields | invoices kept 7 years for tax |
 | `transferOrDelete` | Hands shared things to another member, or deletes if none | workspaces |
+
+Rows that are anonymized or kept are also unlinked from the user (the link column is set to `null`), so no row points back to the person and the user row can be deleted. Set `keepLink: true` to keep the link.
 
 ### 3. Order
 
@@ -170,7 +170,7 @@ Uninstalling never touches your users' data.
 | `npx sandprint --help` | Show all commands |
 | `npx sandprint keygen` | Create the key pair that signs receipts |
 | `npx sandprint verify <receipt.json> --key <public.pem>` | Check a receipt is signed and unchanged |
-| `npx sandprint init` | Generate `sandprint.config.ts` from your schema (coming in v0.1) |
+| `npx sandprint init` | Generate `sandprint.config.ts` from your Drizzle schema |
 | `npx sandprint check` | Fail CI when personal data has no rule (coming in v0.1) |
 | `npx sandprint replay --since <date>` | Re-erase users after a backup restore (coming in v0.1) |
 
@@ -180,14 +180,38 @@ Uninstalling never touches your users' data.
 npx sandprint init
 ```
 
-Sandprint reads your schema and writes `sandprint.config.ts` with safe defaults:
+Sandprint finds your schema, reads every table, and writes `sandprint.config.ts`:
 
-- tables owned only by the user get `delete`
-- tables shared with other users get `anonymize`
-- tables that look financial (invoices, payments, orders) get `keep` and are marked for you to confirm
-- anything unclear is marked `decide`
+- Drizzle: through `drizzle.config.ts`
+- TypeORM: through your `DataSource` file, found from the `typeorm -d <path>` script in `package.json` or common paths. It reads entity metadata without connecting to your database.
 
-You review the file and answer the `decide` items. This takes minutes.
+It detects:
+
+- tables linked to users by a foreign key, or by a column like `userId`, `authorId` or `ownerId`
+- an `after` order, so child rows go before the rows they point to
+- safe default actions:
+  - sessions, accounts, tokens, settings, likes and memberships: `delete`
+  - comments, messages and reviews: `anonymize`, with the personal and text fields filled in
+  - invoices, payments and orders: `keep`, with personal fields stripped
+  - workspaces, teams and projects the user owns: `transferOrDelete`, blocked until you write `resolve()`
+  - anything unclear: `decide`, which stops the file from compiling until you choose
+
+It also warns about tables with personal data but no link to users, and foreign keys that could block a deletion.
+
+Options:
+
+```bash
+npx sandprint init --orm typeorm                 # force drizzle or typeorm
+npx sandprint init --schema ./src/db/schema.ts   # Drizzle schema file or folder, repeatable
+npx sandprint init --data-source ./src/data-source.ts   # TypeORM DataSource file
+npx sandprint init --users accounts              # name of your users table
+npx sandprint init --db ./src/db/index.ts        # file that exports your db or DataSource
+npx sandprint init --db-export database          # name of that export
+npx sandprint init --print                       # show the config without writing it
+npx sandprint init --force                       # replace an existing config
+```
+
+Review every rule. You know your data better than any default.
 
 ### Example config
 
@@ -296,6 +320,29 @@ const status = await sandprint.status(receipt.id);
 
 ---
 
+## Use with TypeORM
+
+```ts
+import { defineSandprint } from "sandprint";
+import { typeormAdapter, link } from "sandprint/typeorm";
+import { AppDataSource } from "./data-source";
+
+export const sandprint = defineSandprint({
+  db: typeormAdapter(AppDataSource),
+  user: { link: link("User", "id") },
+  tables: {
+    sessions: { link: link("Session", "user"), action: "delete" },
+    comments: { link: link("Comment", "author"), action: "anonymize", fields: { body: "[deleted]" } },
+  },
+  receipts: {
+    privateKey: process.env.SANDPRINT_PRIVATE_KEY!,
+    salt: process.env.SANDPRINT_SALT!,
+  },
+});
+```
+
+`link()` takes the entity class or name, and a column or many-to-one relation. In NestJS, pass the injected `DataSource`.
+
 ## Use with better-auth
 
 ```ts
@@ -361,6 +408,7 @@ Analytics and email tools can recreate a deleted user if your app keeps sending 
 |---|---|
 | Drizzle (Postgres, MySQL, SQLite) | v0.1 |
 | Prisma | v0.1 |
+| TypeORM (Postgres, MySQL, SQLite and others) | v0.1 |
 | Kysely | planned |
 
 ### Services

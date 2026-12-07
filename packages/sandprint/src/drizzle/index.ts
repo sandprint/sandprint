@@ -1,4 +1,4 @@
-import { count, eq, is, Column, Table } from "drizzle-orm";
+import { count, eq, getTableColumns, is, Column, Table } from "drizzle-orm";
 import type { DbAdapter, DbTx, Row } from "../core/types.js";
 
 type Query = PromiseLike<unknown> & {
@@ -33,9 +33,16 @@ function makeTx(db: DrizzleLike): DbTx<Column> {
     async select(link, userId) {
       return (await db.select().from(tableOf(link)).where(eq(link, userId))) as Row[];
     },
-    async update(link, userId, values) {
+    async update(link, userId, values, options) {
       const rows = await countRows(link, userId);
-      if (rows > 0) await db.update(tableOf(link)).set(values).where(eq(link, userId));
+      if (rows === 0) return 0;
+      const table = tableOf(link);
+      const set = { ...values };
+      if (options?.unlink) {
+        const key = Object.entries(getTableColumns(table)).find(([, c]) => c === link)?.[0];
+        if (key) set[key] = null;
+      }
+      await db.update(table).set(set).where(eq(link, userId));
       return rows;
     },
     async delete(link, userId) {

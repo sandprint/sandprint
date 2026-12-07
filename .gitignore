@@ -5,3 +5,7 @@ coverage
 .env.*
 .DS_Store
 *.log
+
+packages/sandprint/test/.tmp-init
+packages/sandprint/test/.demo
+packages/sandprint/test/.tmp-typeorm

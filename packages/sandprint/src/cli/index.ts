@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { generateSigningKeys, verifyReceipt } from "../core/receipt.js";
+import { runInit, summary } from "../init/index.js";
 import type { Receipt } from "../core/types.js";
 
 const HELP = `sandprint <command>
@@ -9,15 +10,37 @@ Commands
   keygen                          Create an Ed25519 key pair for signing receipts
   verify <receipt.json> --key <public.pem>
                                   Check a receipt's signature
-  init                            Generate sandprint.config.ts from your schema (coming in v0.1)
+  init                            Generate sandprint.config.ts from your Drizzle or TypeORM schema
+    --orm <drizzle|typeorm>       Default: detected
+    --schema <path>               Drizzle schema file or folder (repeatable). Default: from drizzle.config
+    --data-source <path>          TypeORM DataSource file. Default: from your typeorm script or common paths
+    --users <name>                Users table. Default: users or user
+    --db <path>                   File that exports your db or DataSource, for the config import
+    --db-export <name>            Name of that export. Default: db, or the DataSource export
+    --out <path>                  Output file. Default: sandprint.config.ts
+    --print                       Print the config instead of writing it
+    --force                       Replace an existing config
   check                           Fail CI when personal data has no rule (coming in v0.1)
   replay --since <date>           Re-erase users after a backup restore (coming in v0.1)
 `;
 
-function main(): number {
+async function main(): Promise<number> {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { key: { type: "string" }, since: { type: "string" }, help: { type: "boolean", short: "h" } },
+    options: {
+      key: { type: "string" },
+      since: { type: "string" },
+      orm: { type: "string" },
+      schema: { type: "string", multiple: true },
+      "data-source": { type: "string" },
+      users: { type: "string" },
+      db: { type: "string" },
+      "db-export": { type: "string" },
+      out: { type: "string" },
+      print: { type: "boolean" },
+      force: { type: "boolean" },
+      help: { type: "boolean", short: "h" },
+    },
   });
   const [command, arg] = positionals;
 
@@ -44,7 +67,23 @@ function main(): number {
       console.log(ok ? `Valid: receipt ${receipt.id} is signed and unchanged.` : `Invalid: receipt ${receipt.id} was changed or signed with another key.`);
       return ok ? 0 : 1;
     }
-    case "init":
+    case "init": {
+      const result = await runInit({
+        cwd: process.cwd(),
+        orm: values.orm === "typeorm" || values.orm === "drizzle" ? values.orm : undefined,
+        schema: values.schema,
+        dataSource: values["data-source"],
+        users: values.users,
+        db: values.db,
+        dbExport: values["db-export"],
+        out: values.out,
+        force: values.force,
+        print: values.print,
+      });
+      if (values.print) console.log(result.config);
+      console.error(summary(result));
+      return 0;
+    }
     case "check":
     case "replay": {
       console.error(`"sandprint ${command}" is not ready yet. It ships in v0.1.`);
@@ -57,4 +96,12 @@ function main(): number {
   }
 }
 
-process.exitCode = main();
+main().then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  },
+);
