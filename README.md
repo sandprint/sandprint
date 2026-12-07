@@ -1,0 +1,342 @@
+# Sandprint
+
+Every print your users leave, cleared. Every table, every service, with proof.
+
+Every user leaves a sandprint in your app: rows in your tables, files in storage, records in Stripe and analytics. Sandprint makes sure it washes away.
+
+> Status: early development. The API below is the planned v0.1 design and may change.
+
+---
+
+## The problem
+
+When a user asks you to delete their account, their data is not in one place. It sits in your database tables, your payment provider, your file storage, your analytics and your email tool.
+
+Most apps delete one row in the `users` table and hope for the best. That leaves:
+
+- sessions that still work after the account is gone
+- files in storage that nobody can find
+- customers in Stripe, people in PostHog, contacts in your email tool
+- foreign key errors, or a `CASCADE` that deletes shared data by mistake
+
+Laws and app stores now require real deletion:
+
+- GDPR: one month to respond. CCPA: 45 days. 19 US states have privacy laws.
+- India's DPDP Act applies user rights from May 2027.
+- Apple and Google Play reject apps without in-app account deletion.
+
+## What Sandprint does
+
+You describe once where a user's data lives and what should happen to it. Then:
+
+```ts
+await sandprint.erase(userId);
+```
+
+Sandprint:
+
+1. finds every row linked to the user, across all your tables
+2. deletes, anonymizes or keeps each row, based on your rules
+3. runs the database part in one transaction, so nothing is half deleted
+4. removes the user from outside services (Stripe, S3, PostHog, Resend and more)
+5. checks that nothing was missed
+6. gives you a signed receipt as proof
+
+The same setup gives you data export:
+
+```ts
+const zip = await sandprint.export(userId);
+```
+
+## How it works
+
+### 1. Map
+
+Sandprint reads your Drizzle or Prisma schema and finds every table connected to your users table, directly or through other tables.
+
+### 2. Decide
+
+Each table gets one action:
+
+| Action | What it does | Example |
+|---|---|---|
+| `delete` | Removes the rows | sessions, private posts |
+| `anonymize` | Keeps the row, blanks personal fields | comments in a shared thread |
+| `keep` | Keeps the row for a legal reason, strips extra fields | invoices kept 7 years for tax |
+| `transferOrDelete` | Hands shared things to another member, or deletes if none | workspaces |
+
+### 3. Order
+
+Tables depend on each other. Sandprint builds a dependency graph and works from the bottom up, so no foreign key errors and no accidental cascades:
+
+```
+comments -> posts -> workspace_members -> workspaces -> sessions -> files -> users
+```
+
+### 4. Erase
+
+- Database changes run in a single transaction. If one step fails, everything rolls back.
+- Outside services run after the database succeeds, as jobs with retries. If your server crashes, the job resumes where it stopped.
+- Some services take days to confirm (Stripe up to 30 days). Sandprint tracks each one: `requested`, `accepted`, `confirmed`.
+
+### 5. Verify and prove
+
+After erasing, Sandprint searches every declared table again. The count must be zero, except rows you chose to keep. Then it writes a signed receipt:
+
+```
+user 4412 erased 2026-12-07 14:02 UTC
+sessions          3  deleted
+posts            12  deleted
+comments         40  anonymized
+invoices          6  kept (tax law, 7 years), stripped: phone, address
+files            18  deleted, S3: 18 confirmed
+stripe               requested, waiting for confirmation
+signature        9f2c...
+```
+
+The receipt holds counts and IDs only, never personal data.
+
+---
+
+## Getting started
+
+### Install
+
+```bash
+npm install sandprint
+```
+
+### Generate your config
+
+```bash
+npx sandprint init
+```
+
+Sandprint reads your schema and writes `sandprint.config.ts` with safe defaults:
+
+- tables owned only by the user get `delete`
+- tables shared with other users get `anonymize`
+- tables that look financial (invoices, payments, orders) get `keep` and are marked for you to confirm
+- anything unclear is marked `decide`
+
+You review the file and answer the `decide` items. This takes minutes.
+
+### Example config
+
+```ts
+import { defineSandprint } from "sandprint";
+import { drizzleAdapter } from "sandprint/drizzle";
+import { s3, stripe, posthog, resend } from "sandprint/connectors";
+import { db } from "./db";
+import * as t from "./schema";
+
+export const sandprint = defineSandprint({
+  db: drizzleAdapter(db),
+  user: { table: t.users, id: t.users.id, email: t.users.email },
+
+  tables: {
+    sessions: { link: t.sessions.userId, action: "delete" },
+    posts: { link: t.posts.authorId, action: "delete" },
+    comments: {
+      link: t.comments.authorId,
+      action: "anonymize",
+      fields: { body: "[deleted]", authorName: "Deleted user" },
+    },
+    workspaceMembers: { link: t.workspaceMembers.userId, action: "delete" },
+    workspaces: { link: t.workspaces.ownerId, action: "transferOrDelete" },
+    invoices: {
+      link: t.invoices.userId,
+      action: "keep",
+      reason: "Tax law, 7 years",
+      strip: ["phone", "address"],
+    },
+    files: {
+      link: t.files.ownerId,
+      action: "delete",
+      storage: s3({ bucket: "uploads", key: (row) => row.path }),
+    },
+  },
+
+  services: [
+    stripe({ apiKey: process.env.STRIPE_SECRET_KEY, customerId: (u) => u.stripeCustomerId }),
+    posthog({ apiKey: process.env.POSTHOG_API_KEY, distinctId: (u) => u.id }),
+    resend({ apiKey: process.env.RESEND_API_KEY }),
+  ],
+
+  receipts: { signingKey: process.env.SANDPRINT_SIGNING_KEY },
+});
+```
+
+Tables with no direct link to the user can use a path:
+
+```ts
+postLikes: { path: [t.postLikes.postId, t.posts.authorId], action: "delete" },
+```
+
+### Preview before erasing
+
+```ts
+const plan = await sandprint.preview(userId);
+console.log(plan.summary);
+```
+
+```
+sessions           3 rows   delete
+posts             12 rows   delete
+comments          40 rows   anonymize
+workspaces         1 row    transfer to user_82
+invoices           6 rows   keep, strip phone, address
+files             18 rows   delete + 18 S3 objects
+stripe             1        request deletion
+posthog            1        delete person + stop tracking
+```
+
+Nothing is changed by `preview`.
+
+### Erase
+
+```ts
+const receipt = await sandprint.erase(userId);
+```
+
+### Export
+
+```ts
+const zip = await sandprint.export(userId);
+```
+
+Returns a zip with one JSON file per table and per service, ready to send to the user.
+
+### Check job status
+
+```ts
+const status = await sandprint.status(receipt.id);
+// { database: "done", s3: "confirmed", stripe: "requested", posthog: "confirmed" }
+```
+
+---
+
+## Use with better-auth
+
+```ts
+import { betterAuth } from "better-auth";
+import { sandprintPlugin } from "sandprint/better-auth";
+import { sandprint } from "./sandprint.config";
+
+export const auth = betterAuth({
+  user: { deleteUser: { enabled: true } },
+  plugins: [sandprintPlugin(sandprint)],
+});
+```
+
+When a user deletes their account through better-auth, Sandprint runs the full erase: sessions, all your app tables and every connected service.
+
+The plugin also adds two endpoints:
+
+- `POST /sandprint/export` lets a signed-in user download their data
+- `GET /sandprint/status/:id` lets them see deletion progress
+
+---
+
+## Keep it correct over time
+
+The real risk is not the first setup. It is the new table someone adds six months later.
+
+Add the check to your CI:
+
+```bash
+npx sandprint check
+```
+
+It fails the build when:
+
+- a new table links to users with no rule
+- a new column looks like personal data (`email`, `phone`, `address`, `ip`, `name`) and is not covered
+- a rule points to a table or column that no longer exists
+
+## Backups
+
+You usually cannot edit old backups. Sandprint keeps a list of erased user IDs (no personal data). After restoring a backup, run:
+
+```bash
+npx sandprint replay
+```
+
+Every user erased since that backup is erased again.
+
+## Stop the user from coming back
+
+Analytics and email tools can recreate a deleted user if your app keeps sending their ID. Connectors for these services also suppress the ID, so the user stays gone.
+
+---
+
+## Supported
+
+### Databases
+
+| Adapter | Status |
+|---|---|
+| Drizzle (Postgres, MySQL, SQLite) | v0.1 |
+| Prisma | v0.1 |
+| Kysely | planned |
+
+### Services
+
+| Service | Erase | Export | Status |
+|---|---|---|---|
+| Stripe | yes (redaction) | yes | v0.1 |
+| AWS S3 / Cloudflare R2 | yes | yes | v0.1 |
+| PostHog | yes | yes | v0.1 |
+| Resend | contacts | yes | v0.1 |
+| Segment | yes | no | planned |
+| Mixpanel | yes | yes | planned |
+| Amplitude | yes | yes | planned |
+| Intercom | yes | yes | planned |
+| SendGrid | yes | no | planned |
+| Algolia | yes | no | planned |
+
+Services with no deletion API (for example Sentry) become tracked manual tasks in the receipt, so nothing is forgotten.
+
+### Writing your own connector
+
+```ts
+import { defineConnector } from "sandprint";
+
+export const myCrm = defineConnector({
+  name: "my-crm",
+  async erase(user, ctx) {
+    await ctx.fetch(`https://api.mycrm.com/contacts/${user.email}`, { method: "DELETE" });
+    return { status: "confirmed" };
+  },
+  async export(user, ctx) {
+    const res = await ctx.fetch(`https://api.mycrm.com/contacts/${user.email}`);
+    return res.json();
+  },
+});
+```
+
+---
+
+## FAQ
+
+**Does Sandprint store my users' data?**
+No. It runs inside your app, against your database. Receipts and the replay list hold IDs and counts only.
+
+**Is this legal advice?**
+No. Sandprint gives you the tools. You decide retention rules with your legal team.
+
+**Why not just use `ON DELETE CASCADE`?**
+Cascades cannot anonymize shared data, cannot keep invoices, cannot reach Stripe or S3, and cannot prove what happened.
+
+**What if a step fails?**
+The database part rolls back fully. Service jobs retry and resume. The receipt shows which step is pending.
+
+## Roadmap
+
+- v0.1: Drizzle, Prisma, Stripe, S3/R2, PostHog, Resend, better-auth plugin, CLI (`init`, `check`, `replay`)
+- v0.2: Kysely, Segment, Mixpanel, Amplitude, Intercom, free-text scan for emails in JSON and text columns
+- Sandprint Cloud: request tracking with legal deadlines, receipt storage, auditor reports
+
+## License
+
+MIT
