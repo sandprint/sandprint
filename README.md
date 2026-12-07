@@ -132,7 +132,7 @@ import * as t from "./schema";
 
 export const sandprint = defineSandprint({
   db: drizzleAdapter(db),
-  user: { table: t.users, id: t.users.id, email: t.users.email },
+  user: { link: t.users.id },
 
   tables: {
     sessions: { link: t.sessions.userId, action: "delete" },
@@ -143,7 +143,12 @@ export const sandprint = defineSandprint({
       fields: { body: "[deleted]", authorName: "Deleted user" },
     },
     workspaceMembers: { link: t.workspaceMembers.userId, action: "delete" },
-    workspaces: { link: t.workspaces.ownerId, action: "transferOrDelete" },
+    workspaces: {
+      link: t.workspaces.ownerId,
+      action: "transferOrDelete",
+      after: ["workspaceMembers"],
+      resolve: async ({ userId, tx }) => "delete",
+    },
     invoices: {
       link: t.invoices.userId,
       action: "keep",
@@ -153,19 +158,26 @@ export const sandprint = defineSandprint({
     files: {
       link: t.files.ownerId,
       action: "delete",
-      storage: s3({ bucket: "uploads", key: (row) => row.path }),
+      storage: s3({ bucket: "uploads", key: (row) => row.path as string }),
     },
   },
 
   services: [
-    stripe({ apiKey: process.env.STRIPE_SECRET_KEY, customerId: (u) => u.stripeCustomerId }),
-    posthog({ apiKey: process.env.POSTHOG_API_KEY, distinctId: (u) => u.id }),
-    resend({ apiKey: process.env.RESEND_API_KEY }),
+    stripe({ apiKey: process.env.STRIPE_SECRET_KEY!, customerId: (u) => u.stripeCustomerId as string }),
+    posthog({ apiKey: process.env.POSTHOG_API_KEY!, projectId: "12345", distinctId: (u) => u.id as string }),
+    resend({ apiKey: process.env.RESEND_API_KEY! }),
   ],
 
-  receipts: { signingKey: process.env.SANDPRINT_SIGNING_KEY },
+  receipts: {
+    privateKey: process.env.SANDPRINT_PRIVATE_KEY!,
+    salt: process.env.SANDPRINT_SALT!,
+  },
 });
 ```
+
+Create the signing keys once with `npx sandprint keygen`.
+
+`after` tells Sandprint to process a table after others, for example workspaces after their members.
 
 Tables with no direct link to the user can use a path:
 
@@ -220,21 +232,24 @@ const status = await sandprint.status(receipt.id);
 
 ```ts
 import { betterAuth } from "better-auth";
-import { sandprintPlugin } from "sandprint/better-auth";
+import { sandprintBeforeDelete } from "sandprint/better-auth";
 import { sandprint } from "./sandprint.config";
 
 export const auth = betterAuth({
-  user: { deleteUser: { enabled: true } },
-  plugins: [sandprintPlugin(sandprint)],
+  user: {
+    deleteUser: {
+      enabled: true,
+      beforeDelete: sandprintBeforeDelete(sandprint, {
+        onReceipt: (receipt) => saveReceipt(receipt),
+      }),
+    },
+  },
 });
 ```
 
-When a user deletes their account through better-auth, Sandprint runs the full erase: sessions, all your app tables and every connected service.
+When a user deletes their account through better-auth, Sandprint runs the full erase first: all your app tables and every connected service. Add better-auth's own tables (`session`, `account`) to your Sandprint config.
 
-The plugin also adds two endpoints:
-
-- `POST /sandprint/export` lets a signed-in user download their data
-- `GET /sandprint/status/:id` lets them see deletion progress
+A full plugin with export and status endpoints is planned.
 
 ---
 
@@ -304,16 +319,20 @@ import { defineConnector } from "sandprint";
 
 export const myCrm = defineConnector({
   name: "my-crm",
-  async erase(user, ctx) {
-    await ctx.fetch(`https://api.mycrm.com/contacts/${user.email}`, { method: "DELETE" });
-    return { status: "confirmed" };
+  identify: (user) => user.email as string,
+  async erase(email, ctx) {
+    const res = await ctx.fetch(`https://api.mycrm.com/contacts/${email}`, { method: "DELETE" });
+    if (!res.ok && res.status !== 404) throw new Error(`my-crm responded ${res.status}`);
+    return { state: "confirmed" };
   },
-  async export(user, ctx) {
-    const res = await ctx.fetch(`https://api.mycrm.com/contacts/${user.email}`);
+  async export(email, ctx) {
+    const res = await ctx.fetch(`https://api.mycrm.com/contacts/${email}`);
     return res.json();
   },
 });
 ```
+
+Throw on errors. Sandprint retries and records the final state on the receipt.
 
 ---
 
@@ -336,6 +355,28 @@ The database part rolls back fully. Service jobs retry and resume. The receipt s
 - v0.1: Drizzle, Prisma, Stripe, S3/R2, PostHog, Resend, better-auth plugin, CLI (`init`, `check`, `replay`)
 - v0.2: Kysely, Segment, Mixpanel, Amplitude, Intercom, free-text scan for emails in JSON and text columns
 - Sandprint Cloud: request tracking with legal deadlines, receipt storage, auditor reports
+
+## Development
+
+```bash
+pnpm install
+pnpm test        # runs against a real Postgres (PGlite), no Docker needed
+pnpm build
+```
+
+Project layout:
+
+```
+packages/sandprint/
+  src/core/         engine, ordering, receipts, types
+  src/drizzle/      Drizzle adapter
+  src/prisma/       Prisma adapter
+  src/connectors/   stripe, s3, posthog, resend, manual
+  src/better-auth/  better-auth helper
+  src/cli/          sandprint command
+  test/
+docs/PRD.md
+```
 
 ## License
 
