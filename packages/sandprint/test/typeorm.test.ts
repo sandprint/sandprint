@@ -87,7 +87,7 @@ describe("typeorm init", () => {
     expect(by("Invoice")).toMatchObject({ action: "keep", strip: ["phone"] });
     expect(by("Workspace").action).toBe("transferOrDelete");
     expect(by("Post").action).toBe("decide");
-    expect(analysis.warnings.some((w) => w.includes("contacts (email)"))).toBe(true);
+    expect(analysis.warnings.some((w) => w.includes("contacts.email can hold the user's email"))).toBe(true);
 
     const config = renderConfig(analysis, { orm: "typeorm", dataSourceImport: "./src/data-source", dataSourceExport: "AppDataSource" });
     expect(config).toContain('import { typeormAdapter, link } from "sandprint/typeorm";');
@@ -195,5 +195,63 @@ export const AppDataSource = new DataSource({ type: "postgres", host: "localhost
     expect(result.config).toContain('import { AppDataSource } from "./dist/db/data-source";');
     expect(result.config).toContain('link: link("Session", "user"),');
     expect(result.analysis.warnings[0]).toMatch(/points to built code/);
+  });
+});
+
+describe("runInit with decorated TypeScript entities", () => {
+  const dir = join(__dirname, ".tmp-typeorm-decorators");
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("loads entities that import each other and use field!: Type, with the project's TypeScript", async () => {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(join(dir, "src/entities"), { recursive: true });
+    writeFileSync(
+      join(dir, "tsconfig.json"),
+      `{
+  // comments are allowed here
+  "compilerOptions": { "experimentalDecorators": true, "emitDecoratorMetadata": true, "strict": true, "baseUrl": ".", "paths": { "@entities/*": ["src/entities/*"] } }
+}
+`,
+    );
+    writeFileSync(
+      join(dir, "src/entities/member.entity.ts"),
+      `import { Column, Entity, JoinColumn, OneToOne, PrimaryGeneratedColumn } from "typeorm";
+import { Picture } from "./picture.entity.js";
+
+@Entity("members")
+export class Member {
+  @PrimaryGeneratedColumn() id!: number;
+  @Column() email!: string;
+  @OneToOne(() => Picture, { nullable: true }) @JoinColumn({ name: "picture_id" }) picture!: Picture | null;
+}
+`,
+    );
+    writeFileSync(
+      join(dir, "src/entities/picture.entity.ts"),
+      `import { Column, Entity, ManyToOne, PrimaryGeneratedColumn } from "typeorm";
+import { Member } from "@entities/member.entity";
+
+@Entity("pictures")
+export class Picture {
+  @PrimaryGeneratedColumn() id!: number;
+  @Column() path!: string;
+  @ManyToOne(() => Member) uploader!: Member;
+}
+`,
+    );
+    writeFileSync(
+      join(dir, "src/data-source.ts"),
+      `import "reflect-metadata";
+import { DataSource } from "typeorm";
+import { Member } from "./entities/member.entity";
+import { Picture } from "./entities/picture.entity";
+export const AppDataSource = new DataSource({ type: "postgres", host: "localhost", entities: [Member, Picture] });
+`,
+    );
+
+    const result = await runInit({ cwd: dir, dataSource: "src/data-source.ts", users: "members", print: true });
+    expect(result.analysis.users.ref).toBe("Member");
+    expect(result.analysis.users.clear).toEqual(["picture"]);
+    expect(result.config).toContain('link: link("Picture", "uploader"),');
   });
 });

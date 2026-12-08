@@ -6,6 +6,7 @@ interface PrismaField {
   name: string;
   type: string;
   list: boolean;
+  optional: boolean;
   attributes: string;
 }
 
@@ -51,7 +52,7 @@ export function parsePrisma(text: string): PrismaModel[] {
       }
       const field = /^(\w+)\s+(\w+)(\([^)]*\))?(\[\])?(\?)?\s*(.*)$/.exec(line);
       if (!field) continue;
-      model.fields.push({ name: field[1]!, type: field[2]!, list: Boolean(field[4]), attributes: field[6] ?? "" });
+      model.fields.push({ name: field[1]!, type: field[2]!, list: Boolean(field[4]), optional: Boolean(field[5]), attributes: field[6] ?? "" });
     }
     models.push(model);
   }
@@ -96,8 +97,9 @@ export function prismaModel(models: PrismaModel[]): ModelTable[] {
         .map((f) => ({
           key: f.name,
           dbName: mapped(argument(f.attributes, "map")) ?? f.name,
-          primary: argument(f.attributes, "id") !== undefined || (idFields.length === 1 && idFields[0] === f.name),
+          primary: argument(f.attributes, "id") !== undefined || idFields.includes(f.name),
           boolean: f.type === "Boolean" && !f.list,
+          notNull: !f.optional && !f.list,
         })),
       foreignKeys: [],
     });

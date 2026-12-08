@@ -101,10 +101,7 @@
         "link": "createdById",
         "linkKind": "foreignKey",
         "action": "keep",
-        "why": "shared record the user only created. Kept, and the user reference is removed",
-        "strip": [
-          "memberId"
-        ]
+        "why": "shared record the user only created. Kept, and the user reference is removed"
       },
       {
         "table": "Availability",
@@ -153,10 +150,7 @@
         "link": "createdById",
         "linkKind": "foreignKey",
         "action": "keep",
-        "why": "shared record the user only created. Kept, and the user reference is removed",
-        "strip": [
-          "bookingId"
-        ]
+        "why": "shared record the user only created. Kept, and the user reference is removed"
       },
       {
         "table": "BookingReference",
@@ -173,11 +167,7 @@
         "link": "reportedById",
         "linkKind": "foreignKey",
         "action": "keep",
-        "why": "shared record the user only created. Kept, and the user reference is removed",
-        "strip": [
-          "bookerEmail",
-          "bookingUid"
-        ]
+        "why": "shared record the user only created. Kept, and the user reference is removed. bookerEmail cannot be empty, so it stays. Replace it with anonymize if needed"
       },
       {
         "table": "BookingSeat",
@@ -315,9 +305,6 @@
         "linkKind": "foreignKey",
         "action": "keep",
         "why": "audit trail, usually kept for security or legal reasons. Confirm retention",
-        "strip": [
-          "eventTypeId"
-        ],
         "keepLink": true
       },
       {
@@ -444,10 +431,7 @@
         "link": "createdById",
         "linkKind": "foreignKey",
         "action": "keep",
-        "why": "shared record the user only created. Kept, and the user reference is removed",
-        "strip": [
-          "orgOwnerEmail"
-        ]
+        "why": "shared record the user only created. Kept, and the user reference is removed. orgOwnerEmail cannot be empty, so it stays. Replace it with anonymize if needed"
       },
       {
         "table": "OutOfOfficeEntry",
@@ -659,10 +643,7 @@
         "link": "reportedById",
         "linkKind": "foreignKey",
         "action": "keep",
-        "why": "shared record the user only created. Kept, and the user reference is removed",
-        "strip": [
-          "bookingUid"
-        ]
+        "why": "shared record the user only created. Kept, and the user reference is removed"
       }
     ],
     "warnings": [
@@ -670,8 +651,10 @@
       "Booking: links to users in more than one column. Sandprint uses \"userId\". Check reassignById",
       "EventTypeTranslation: links to users in more than one column. Sandprint uses \"createdBy\". Check updatedBy",
       "OutOfOfficeEntry: links to users in more than one column. Sandprint uses \"userId\". Check toUserId",
-      "Personal data with no link to users, so Sandprint cannot erase it yet: VideoCallGuest (email, name); OrganizationSettings (orgAutoAcceptEmail); ResetPasswordRequest (email); PlatformOAuthClient (name); AuditActor (email, phone)",
+      "Personal data with no link to users, so Sandprint cannot erase it yet: VideoCallGuest (name); OrganizationSettings (orgAutoAcceptEmail); PlatformOAuthClient (name); AuditActor (phone)",
+      "VideoCallGuest.email, CreditExpenseLog.email, Attendee.email, ResetPasswordRequest.email, AuditActor.email can hold the user's email, also in rows that belong to other people. To clear it there, add a rule with link on that column and from: \"email\", for example with anonymize",
       "WrongAssignmentReport: links to users in more than one column. Sandprint uses \"reportedById\". Check reviewedById",
+      "could not find the file that exports your database client. Fix the import at the top of the config, or run init again with --db <path>",
       "updatedBy has no foreign key on Feature. Sandprint guessed it holds a users id. Confirm, or remove those rules",
       "userId has no foreign key on SelectedSlots, BookingDenormalized, CalendarCache, avatars, SeatChangeLog. Sandprint guessed it holds a users id. Confirm, or remove those rules"
     ]

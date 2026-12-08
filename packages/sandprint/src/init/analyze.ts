@@ -18,16 +18,18 @@ interface Reference {
   onDelete?: OnDelete;
 }
 
+function configOf(table: Table) {
+  return is(table, PgTable) ? pgConfig(table) : is(table, MySqlTable) ? mysqlConfig(table) : is(table, SQLiteTable) ? sqliteConfig(table) : null;
+}
+
 function referencesOf(table: Table): Reference[] {
-  const config = is(table, PgTable)
-    ? pgConfig(table)
-    : is(table, MySqlTable)
-      ? mysqlConfig(table)
-      : is(table, SQLiteTable)
-        ? sqliteConfig(table)
-        : null;
+  const config = configOf(table);
   if (!config) return [];
   return config.foreignKeys.map((fk) => ({ ...(fk.reference() as Reference), onDelete: fk.onDelete as OnDelete | undefined }));
+}
+
+function tablePrimaryKey(table: Table): Set<string> {
+  return new Set((configOf(table)?.primaryKeys[0]?.columns ?? []).map((c) => c.name));
 }
 
 export function drizzleModel(sources: SchemaSource[]): ModelTable[] {
@@ -39,6 +41,7 @@ export function drizzleModel(sources: SchemaSource[]): ModelTable[] {
       if (!is(value, Table) || seen.has(value)) continue;
       seen.add(value);
       const columns = getTableColumns(value);
+      const composite = tablePrimaryKey(value);
       found.push({
         table: value,
         columns,
@@ -46,7 +49,7 @@ export function drizzleModel(sources: SchemaSource[]): ModelTable[] {
           source: index,
           ref: exportName,
           dbName: getTableName(value),
-          columns: Object.entries(columns).map(([key, c]) => ({ key, dbName: c.name, primary: c.primary, boolean: c.dataType === "boolean" })),
+          columns: Object.entries(columns).map(([key, c]) => ({ key, dbName: c.name, primary: c.primary || composite.has(c.name), boolean: c.dataType === "boolean", notNull: c.notNull })),
           foreignKeys: [],
         },
       });

@@ -1,247 +1,96 @@
 # Sandprint
 
-Every print your users leave, cleared. Every table, every service, with proof.
-
-Every user leaves a sandprint in your app: rows in your tables, files in storage, records in Stripe and analytics. Sandprint makes sure it washes away.
-
----
-
-## The problem
-
-When a user asks you to delete their account, their data is not in one place. It sits in your database tables, your payment provider, your file storage, your analytics and your email tool.
-
-Most apps delete one row in the `users` table and hope for the best. That leaves:
-
-- sessions that still work after the account is gone
-- files in storage that nobody can find
-- customers in Stripe, people in PostHog, contacts in your email tool
-- foreign key errors, or a `CASCADE` that deletes shared data by mistake
-
-Laws and app stores now require real deletion:
-
-- GDPR: one month to respond. CCPA: 45 days. 19 US states have privacy laws.
-- India's DPDP Act applies user rights from May 2027.
-- Apple and Google Play reject apps without in-app account deletion.
-
-## What Sandprint does
-
-You describe once where a user's data lives and what should happen to it. Then:
+Delete a user's data from your whole app with one call: every table, every file, every outside service. You get a signed receipt as proof.
 
 ```ts
-await sandprint.erase(userId);
+const receipt = await sandprint.erase(userId);
 ```
 
-Sandprint:
+Works with **Drizzle**, **Prisma** and **TypeORM**, on Postgres, MySQL and SQLite.
 
-1. finds every row linked to the user, across all your tables
-2. deletes, anonymizes or keeps each row, based on your rules
-3. runs the database part in one transaction, so nothing is half deleted
-4. removes the user from outside services (Stripe, S3, PostHog, Resend and more)
-5. checks that nothing was missed
-6. gives you a signed receipt as proof
+## Why
 
-The same setup gives you data export:
+Most apps delete one row in the `users` table and hope for the best. That leaves sessions that still work, files nobody can find, and the same person still in Stripe or your analytics. A careless `ON DELETE CASCADE` can also delete data that belongs to other users.
 
-```ts
-const data = await sandprint.export(userId);
-```
+Privacy laws (GDPR, CCPA and others) and the Apple and Google app stores ask for real deletion. Sandprint does it the same way every time and proves it.
 
-## How it works
+## What it does
 
-### 1. Map
+When you call `erase(userId)`, Sandprint:
 
-Sandprint reads your Drizzle or Prisma schema and finds every table connected to your users table, directly or through other tables.
+1. finds every row linked to the user, in all your tables
+2. deletes, anonymizes or keeps each row, by your rules
+3. does all of it in one database transaction, so nothing is half deleted
+4. checks nothing was missed before saving anything
+5. removes the user from outside services, like Stripe, S3, PostHog and Resend
+6. returns a signed receipt with counts only, never personal data
 
-### 2. Decide
+The same setup also exports a user's data with `sandprint.export(userId)`.
 
-Each table gets one action:
+## Quick start
 
-| Action | What it does | Example |
-|---|---|---|
-| `delete` | Removes the rows | sessions, private posts |
-| `anonymize` | Keeps the row, blanks personal fields | comments in a shared thread |
-| `keep` | Keeps the row for a legal reason, strips extra fields | invoices kept 7 years for tax |
-| `transferOrDelete` | Hands shared things to another member, or deletes if none | workspaces |
-
-Rows that are anonymized or kept are also unlinked from the user (the link column is set to `null`), so no row points back to the person and the user row can be deleted. Set `keepLink: true` to keep the link.
-
-### 3. Order
-
-Tables depend on each other. Sandprint builds a dependency graph and works from the bottom up, so no foreign key errors and no accidental cascades:
-
-```
-comments -> posts -> workspace_members -> workspaces -> sessions -> files -> users
-```
-
-### 4. Erase
-
-- Database changes run in a single transaction. If one step fails, everything rolls back.
-- Outside services run after the database succeeds, as jobs with retries. The jobs are saved in your database, so `sandprint resume` finishes them after a crash.
-- Some services take days to confirm (Stripe up to 30 days). Sandprint tracks each one: `requested`, `accepted`, `confirmed`.
-
-### 5. Verify and prove
-
-After erasing, Sandprint searches every declared table again. The count must be zero, except rows you chose to keep. Then it writes a signed receipt:
-
-```
-user 4412 erased 2026-12-07 14:02 UTC
-sessions          3  deleted
-posts            12  deleted
-comments         40  anonymized
-invoices          6  kept (tax law, 7 years), stripped: phone, address
-files            18  deleted, S3: 18 confirmed
-stripe               requested, waiting for confirmation
-signature        9f2c...
-```
-
-The receipt holds counts and IDs only, never personal data.
-
----
-
-## Getting started
-
-### Install
+**1. Install**
 
 ```bash
 npm install sandprint
-# or
-pnpm add sandprint
-yarn add sandprint
-bun add sandprint
 ```
 
-Sandprint needs Node.js 22 or newer. Its only dependency is `jiti`, which the CLI uses to read your schema and config. Install only what you use:
+Node.js 22 or newer. Sandprint uses the ORM you already have. For S3 or R2 file deletion, also install `@aws-sdk/client-s3`.
 
-| You use | Also install |
-|---|---|
-| Drizzle | `drizzle-orm` (you already have it) |
-| Prisma | `@prisma/client` (you already have it) |
-| TypeORM | `typeorm` (you already have it) |
-| S3 or R2 file deletion | `@aws-sdk/client-s3` |
-| Stripe, PostHog, Resend | nothing, they use `fetch` |
-
-### Update
-
-```bash
-npm update sandprint
-# or
-pnpm update sandprint
-yarn upgrade sandprint
-bun update sandprint
-```
-
-To jump to the newest version, including major versions:
-
-```bash
-npm install sandprint@latest
-```
-
-Check your version:
-
-```bash
-npm ls sandprint
-```
-
-Read the changelog before a major update. Erase rules are safety rules, so run `preview` on a test user after every update.
-
-### Uninstall
-
-```bash
-npm uninstall sandprint
-# or
-pnpm remove sandprint
-yarn remove sandprint
-bun remove sandprint
-```
-
-Then clean up:
-
-1. Delete `sandprint.config.ts`.
-2. Remove `sandprintBeforeDelete` from your better-auth config, if you used it.
-3. Remove `npx sandprint check` from your CI.
-4. Remove `SANDPRINT_PRIVATE_KEY` and `SANDPRINT_SALT` from your environment.
-5. Keep the receipts you saved if you may need to prove past deletions. They hold no personal data.
-
-Uninstalling never touches your users' data.
-
-### CLI
-
-| Command | What it does |
-|---|---|
-| `npx sandprint --help` | Show all commands |
-| `npx sandprint keygen` | Create the key pair that signs receipts |
-| `npx sandprint verify <receipt.json> --key <public.pem>` | Check a receipt is signed and unchanged |
-| `npx sandprint init` | Generate `sandprint.config.ts` from your Drizzle, Prisma or TypeORM schema |
-| `npx sandprint check` | Fail CI when a table or personal data has no rule |
-| `npx sandprint migrate` | Print the SQL for Sandprint's own tables. `--dialect mysql` or `sqlite`, or `--prisma` for Prisma models |
-| `npx sandprint status <receipt id>` | Show a receipt and its service jobs |
-| `npx sandprint resume` | Finish service jobs that are pending or failed |
-| `npx sandprint erased` | Print the list of erased users (hashed ids) |
-| `npx sandprint replay --from erased.json --since <date>` | Erase again users who come back after a backup restore |
-
-### Generate your config
+**2. Generate your config**
 
 ```bash
 npx sandprint init
 ```
 
-Sandprint finds your schema, reads every table, and writes `sandprint.config.ts`:
+This reads your schema and writes `sandprint.config.ts` with a rule for every table linked to your users. Open it and settle anything marked `decide`. The file does not compile until you do.
 
-- Drizzle: through `drizzle.config.ts`
-- Prisma: through `prisma.config.ts`, the `prisma.schema` field in `package.json`, or `prisma/schema.prisma`. A folder of `.prisma` files works too. It reads the schema file only, so it needs no database and no generated client.
-- TypeORM: through your `DataSource` file, found from the `typeorm -d <path>` script in `package.json` or common paths. A file that exports DataSource options, like a NestJS `ormconfig`, works too. It reads entity metadata without connecting to your database or loading migrations.
+**3. Create Sandprint's tables**
 
-It detects:
+Sandprint saves receipts and service jobs in three small tables in your database. Pick one:
 
-- tables linked to users by a foreign key, or by a column like `userId`, `authorId` or `ownerId`
-- an `after` order, so child rows go before the rows they point to
-- safe default actions:
-  - sessions, accounts, tokens, settings, likes and memberships: `delete`
-  - tables your schema already deletes with the user (`ON DELETE CASCADE`): `delete`
-  - comments, messages and reviews: `anonymize`, with the personal and text fields filled in
-  - invoices, payments and orders: `keep`, with personal fields stripped
-  - audit logs and history tables: `keep`
-  - workspaces, teams and projects the user owns: `transferOrDelete`, blocked until you write `resolve()`
-  - anything unclear: `decide`, which stops the file from compiling until you choose
+- **Drizzle:** add `export * from "sandprint/drizzle/pg";` to your schema, then run your usual drizzle-kit migration. For MySQL or SQLite, use `sandprint/drizzle/mysql` or `sandprint/drizzle/sqlite`.
+- **Prisma:** run `npx sandprint migrate --prisma`, paste the models into `schema.prisma`, then migrate.
+- **Anything else:** run the SQL from `npx sandprint migrate` (add `--dialect mysql` or `--dialect sqlite` if needed).
 
-It also warns about tables with personal data but no link to users, data linked only through another table, rows the users table points to (like a profile photo), and foreign keys that could block a deletion.
-
-Options:
+**4. Create signing keys**
 
 ```bash
-npx sandprint init --orm typeorm                 # force drizzle, prisma or typeorm
-npx sandprint init --schema ./src/db/schema.ts   # Drizzle schema file or folder, repeatable
-npx sandprint init --schema ./db/schema.prisma   # Prisma schema file or folder
-npx sandprint init --data-source ./src/data-source.ts   # TypeORM DataSource file
-npx sandprint init --users accounts              # name of your users table
-npx sandprint init --db ./src/db/index.ts        # file that exports your db, Prisma client or DataSource
-npx sandprint init --db-export database          # name of that export
-npx sandprint init --print                       # show the config without writing it
-npx sandprint init --json                        # show the analysis as JSON
-npx sandprint init --force                       # replace an existing config
+npx sandprint keygen
 ```
 
-Review every rule. You know your data better than any default.
+Put the private key in `SANDPRINT_PRIVATE_KEY`, and any long random text in `SANDPRINT_SALT`. Keep the public key to check receipts later.
 
-### Create Sandprint's tables
+**5. Try it on a test user**
 
-Sandprint saves receipts, service jobs and a list of erased users in three small tables in your database: `sandprint_receipts`, `sandprint_jobs` and `sandprint_erased`. They hold hashed ids and counts, no personal data.
+```ts
+import { sandprint } from "./sandprint.config";
 
-- Drizzle: add the tables to your schema and let drizzle-kit make the migration:
-  ```ts
-  export { sandprintPgTables } from "sandprint/drizzle"; // or sandprintMySqlTables, sandprintSqliteTables
-  ```
-- Prisma: paste the models from `npx sandprint migrate --prisma --dialect postgres` into `schema.prisma`.
-- Anything else: run the SQL from `npx sandprint migrate --dialect postgres` (or `mysql`, `sqlite`).
+const plan = await sandprint.preview(testUserId);
+console.log(plan.summary);
 
-Without these tables, set `receipts: { store: false }`. Erase still works, but it cannot return the earlier receipt when called twice, and `status`, `resume` and `replay` are off.
+const receipt = await sandprint.erase(testUserId);
+```
 
-### Example config
+`preview` changes nothing. It shows what `erase` will do.
+
+## Rules
+
+Each table gets one action:
+
+| Action | What happens | Good for |
+|---|---|---|
+| `delete` | The rows are deleted | sessions, private posts, files |
+| `anonymize` | The rows stay, personal fields are replaced | comments in a shared thread |
+| `keep` | The rows stay for a legal reason, extra fields are cleared | invoices kept for tax |
+| `transferOrDelete` | Each row goes to another person, or is deleted | workspaces the user owns |
+
+A small config:
 
 ```ts
 import { defineSandprint } from "sandprint";
-import { drizzleAdapter } from "sandprint/drizzle";
-import { s3, stripe, posthog, resend } from "sandprint/connectors";
+import { drizzleAdapter, path } from "sandprint/drizzle";
+import { s3, stripe } from "sandprint/connectors";
 import { db } from "./db";
 import * as t from "./schema";
 
@@ -251,42 +100,33 @@ export const sandprint = defineSandprint({
 
   tables: {
     sessions: { link: t.sessions.userId, action: "delete" },
-    posts: { link: t.posts.authorId, action: "delete" },
+
     comments: {
       link: t.comments.authorId,
       action: "anonymize",
       fields: { body: "[deleted]", authorName: "Deleted user" },
     },
-    workspaceMembers: { link: t.workspaceMembers.userId, action: "delete" },
-    workspaces: {
-      link: t.workspaces.ownerId,
-      action: "transferOrDelete",
-      after: ["workspaceMembers"],
-      resolve: async ({ row, userId, db }) => {
-        const admin = await findOtherAdmin(db, row.id, userId); // your own query
-        if (admin) return { transferTo: admin.id };
-        return (await hasOtherMembers(db, row.id, userId)) ? "needs_decision" : "delete";
-      },
-    },
+
     invoices: {
       link: t.invoices.userId,
       action: "keep",
       reason: "Tax law, 7 years",
       strip: ["phone", "address"],
     },
+
     files: {
       link: t.files.ownerId,
       action: "delete",
       storage: s3({ bucket: "uploads", key: (row) => row.path as string }),
     },
+
+    messages: { link: path(t.messages.chatId, t.chats.userId), action: "delete" },
+    chats: { link: t.chats.userId, action: "delete", after: ["messages"] },
+
     avatars: { link: t.avatars.id, from: "avatarId", action: "delete" },
   },
 
-  services: [
-    stripe({ apiKey: process.env.STRIPE_SECRET_KEY!, customerId: (u) => u.stripeCustomerId as string }),
-    posthog({ apiKey: process.env.POSTHOG_API_KEY!, projectId: "12345", distinctId: (u) => u.id as string }),
-    resend({ apiKey: process.env.RESEND_API_KEY! }),
-  ],
+  services: [stripe({ apiKey: process.env.STRIPE_SECRET_KEY!, customerId: (u) => u.stripeCustomerId as string })],
 
   receipts: {
     privateKey: process.env.SANDPRINT_PRIVATE_KEY!,
@@ -295,181 +135,120 @@ export const sandprint = defineSandprint({
 });
 ```
 
-Create the signing keys once with `npx sandprint keygen`.
+What the options mean:
 
-`after` tells Sandprint to process a table after others, for example workspaces after their members.
+- **`link`** is the column that holds the user's id.
+- **`path(...)`** is for rows linked through another table. Here, messages belong to chats, and chats belong to the user.
+- **`after`** sets the order. Messages go before chats, while the chats still exist.
+- **`from`** is for a row the user points to, like a profile photo in `users.avatarId`. Sandprint deletes it after the user row.
+- **`keepLink: true`** keeps the user's id on rows that stay. By default it is cleared, so nothing points back to the person.
+- **`user.clear`** lists columns on the user row that point to rows deleted before it, like `user: { link: t.users.id, clear: ["coverPhotoId"] }`. Sandprint empties them first, so the database does not block the erase.
 
-`resolve()` runs once for each row the user owns, inside the erase transaction. `db` is your ORM's transaction (Drizzle, Prisma or TypeORM), so your queries see the same data. Return `{ transferTo: id }` to give the row to someone else, `"delete"`, or `"needs_decision"` to stop the erase and change nothing.
+`init` writes all of these for you. Review them, because you know your data better than any default.
 
-`from` is for rows the user row points to, like a profile photo: `users.avatarId` points to `avatars.id`. Sandprint reads the id from the user row, deletes the user row, then deletes that row. `init` writes these rules for one-to-one links.
+### The user's email in other people's rows
 
-Tables with no direct link to the user can use a path. Each step is a column that points to the next table, and the last step points to the user:
-
-```ts
-import { drizzleAdapter, path } from "sandprint/drizzle";
-
-postLikes: { link: path(t.postLikes.postId, t.posts.authorId), action: "delete" },
-posts: { link: t.posts.authorId, action: "delete", after: ["postLikes"] },
-```
-
-Put the table with the path in the `after` list of the table it goes through, so its rows are handled while the chain still exists. `init` writes paths and `after` for you, up to three steps deep.
-
-### Preview before erasing
+Some apps store a person by email, not by id, like the recipient of a contract someone else sent. Match those rows on the user's email with `from`:
 
 ```ts
-const plan = await sandprint.preview(userId);
-console.log(plan.summary);
+recipientsByEmail: {
+  link: t.recipients.email,
+  from: "email",
+  action: "anonymize",
+  fields: { email: "deleted-user@invalid", name: "Deleted user" },
+},
 ```
 
-```
-sessions           3 rows   delete
-posts             12 rows   delete
-comments          40 rows   anonymize
-workspaces         1 row    transfer to user_82
-invoices           6 rows   keep, strip phone, address
-files             18 rows   delete + 18 S3 objects
-stripe             1        request deletion
-posthog            1        delete person + stop tracking
-```
+`from` names a field of the user row. `init` lists the tables where this may be needed.
 
-Nothing is changed by `preview`.
+### Shared things, like workspaces
 
-### Erase
+For `transferOrDelete`, write a `resolve()` function. It runs once for each row, inside the erase transaction, and gets your ORM's own transaction as `db`:
 
 ```ts
-const receipt = await sandprint.erase(userId);
-```
-
-Calling `erase` again for the same user returns the same receipt.
-
-### Export
-
-```ts
-const data = await sandprint.export(userId);
-// { createdAt, tables: { user: [...], posts: [...] }, services: { stripe: {...} } }
-```
-
-Returns every row Sandprint finds for the user, per table and per service, as plain JSON you can send to the user.
-
-### Check job status
-
-```ts
-const { done, services } = await sandprint.status(receipt.id);
-// services: [{ name: "stripe", state: "confirmed", attempts: 1, lastError: null, updatedAt: "..." }]
-```
-
-If a service was down, its job stays `failed`. Run `sandprint.resume()` or `npx sandprint resume` later, for example from a daily cron job. It retries open jobs and signs the receipt again with the new states.
-
----
-
-## Use with TypeORM
-
-```ts
-import { defineSandprint } from "sandprint";
-import { typeormAdapter, link } from "sandprint/typeorm";
-import { AppDataSource } from "./data-source";
-
-export const sandprint = defineSandprint({
-  db: typeormAdapter(AppDataSource),
-  user: { link: link("User", "id") },
-  tables: {
-    sessions: { link: link("Session", "user"), action: "delete" },
-    comments: { link: link("Comment", "author"), action: "anonymize", fields: { body: "[deleted]" } },
+workspaces: {
+  link: t.workspaces.ownerId,
+  action: "transferOrDelete",
+  resolve: async ({ row, userId, db }) => {
+    const admin = await findOtherAdmin(db, row.id, userId); // your own query
+    if (admin) return { transferTo: admin.id };
+    return (await hasOtherMembers(db, row.id, userId)) ? "needs_decision" : "delete";
   },
-  receipts: {
-    privateKey: process.env.SANDPRINT_PRIVATE_KEY!,
-    salt: process.env.SANDPRINT_SALT!,
-  },
-});
+},
 ```
 
-`link()` takes the entity class or name, and a column or many-to-one relation. In NestJS, pass the injected `DataSource`.
+Return `{ transferTo: id }` to hand the row over, `"delete"` to delete it, or `"needs_decision"` to stop the whole erase and change nothing.
 
-For tables linked through another table, use `path()`:
+## Prisma and TypeORM
+
+The rules are the same. Only `link` looks different.
+
+**Prisma:** model name and field. For rows linked through another table, join the relation fields with dots.
+
+```ts
+import { prismaAdapter, link } from "sandprint/prisma";
+
+db: prismaAdapter(prisma),
+user: { link: link("User", "id") },
+tables: {
+  Session: { link: link("Session", "userId"), action: "delete" },
+  Message: { link: link("Message", "chat.userId"), action: "delete" },
+},
+```
+
+**TypeORM:** entity and column or relation. In NestJS, pass the injected `DataSource`. `init` reads your TypeScript entities with your project's own TypeScript, like your build does. On TypeScript 7, build first and pass `--data-source` with the built file.
 
 ```ts
 import { typeormAdapter, link, path } from "sandprint/typeorm";
 
-messages: { link: path(link("Message", "chat"), link("Chat", "user")), action: "delete" },
-chats: { link: link("Chat", "user"), action: "delete", after: ["messages"] },
+db: typeormAdapter(dataSource),
+user: { link: link("User", "id") },
+tables: {
+  sessions: { link: link("Session", "user"), action: "delete" },
+  messages: { link: path(link("Message", "chat"), link("Chat", "user")), action: "delete" },
+},
 ```
 
-## Use with Prisma
+## Everyday use
 
 ```ts
-import { defineSandprint } from "sandprint";
-import { prismaAdapter, link } from "sandprint/prisma";
-import { prisma } from "./lib/prisma";
-
-export const sandprint = defineSandprint({
-  db: prismaAdapter(prisma),
-  user: { link: link("User", "id") },
-  tables: {
-    Session: { link: link("Session", "userId"), action: "delete" },
-    Message: { link: link("Message", "chat.userId"), action: "delete" },
-    Chat: { link: link("Chat", "userId"), action: "delete", after: ["Message"] },
-  },
-  receipts: {
-    privateKey: process.env.SANDPRINT_PRIVATE_KEY!,
-    salt: process.env.SANDPRINT_SALT!,
-  },
-});
+await sandprint.preview(userId);   // what would happen, changes nothing
+await sandprint.erase(userId);     // erase and get a signed receipt
+await sandprint.export(userId);    // all of the user's data as JSON
+await sandprint.status(receiptId); // where each outside service stands
+await sandprint.resume();          // retry services that failed or were down
 ```
 
-`link()` takes the model name and a field. For tables linked through another table, write the chain of relation fields with dots, like `"chat.userId"`. Prisma follows it with a relation filter.
+Calling `erase` twice for the same user is safe. The second call returns the first receipt.
 
-## Use with better-auth
+If a service like Stripe is down, the erase still finishes and its job is marked `failed`. Run `npx sandprint resume` later, for example once a day.
+
+### With better-auth
 
 ```ts
-import { betterAuth } from "better-auth";
 import { sandprintBeforeDelete } from "sandprint/better-auth";
-import { sandprint } from "./sandprint.config";
 
-export const auth = betterAuth({
-  user: {
-    deleteUser: {
-      enabled: true,
-      beforeDelete: sandprintBeforeDelete(sandprint, {
-        onReceipt: (receipt) => saveReceipt(receipt),
-      }),
-    },
+user: {
+  deleteUser: {
+    enabled: true,
+    beforeDelete: sandprintBeforeDelete(sandprint),
   },
-});
+},
 ```
 
-When a user deletes their account through better-auth, Sandprint runs the full erase first: all your app tables and every connected service. Add better-auth's own tables (`session`, `account`) to your Sandprint config.
+When a user deletes their account through better-auth, Sandprint erases everything else first.
 
-A full plugin with export and status endpoints is planned.
+## Stay correct over time
 
----
-
-## Keep it correct over time
-
-The real risk is not the first setup. It is the new table someone adds six months later.
-
-Add the check to your CI:
+The real risk is the new table someone adds months later. Add this to your CI:
 
 ```bash
 npx sandprint check
 ```
 
-It fails the build when:
+It fails when a table linked to users has no rule, when personal data like an email or phone number would stay after erase, or when a rule points to a table that is gone. Each problem shows the file and line.
 
-- a new table links to users with no rule
-- a new column looks like personal data (`email`, `phone`, `address`, `ip`, `name`) and is not covered
-- a rule points to a table or column that no longer exists
-- a rule still says `decide`
-
-Each issue names the file and line. On GitHub Actions it also shows on the pull request.
-
-```text
-sandprint.config.ts:42  orders.phone looks like personal data and stays after erase. Add it to strip, or add "orders.phone" to check.ignore with a reason
-sandprint.config.ts  sessions links to users through userId but has no rule. Add a rule, or add "sessions" to check.ignore with a reason
-```
-
-It reads your schema the same way `init` does, and takes the same options (`--schema`, `--data-source`, `--users`). It loads your config without the signing keys, so CI needs no secrets for it.
-
-When something is fine as it is, say why:
+If something is fine as it is, say why in your config:
 
 ```ts
 check: {
@@ -480,61 +259,31 @@ check: {
 },
 ```
 
-`init` adds the personal data it keeps on purpose, like IP addresses in audit logs, to this list for you to confirm.
-
 ## Backups
 
-You usually cannot edit old backups. Sandprint keeps a list of erased users as hashed ids, no personal data.
-
-That list is in the same database, so a restore brings back an old copy of it. Save it with each backup:
+Restoring an old backup brings deleted users back. Save Sandprint's list of erased users with each backup. It holds hashed ids only.
 
 ```bash
 npx sandprint erased > erased.json
 ```
 
-After restoring, erase those users again:
+After a restore, erase them again:
 
 ```bash
 npx sandprint replay --from erased.json --since <backup date>
 ```
 
-Sandprint hashes every user id in the restored database and erases the ones on the list. Add `--services` to call outside services again too. The salt must be the same as when they were erased.
+## Outside services
 
-## Stop the user from coming back
+| Service | Erase | Export |
+|---|---|---|
+| Stripe | yes | yes |
+| S3 and Cloudflare R2 | yes | file list |
+| PostHog | the person and their events | yes |
+| Resend | contacts | yes |
+| Anything else | `manual()` adds a task to the receipt | no |
 
-Analytics and email tools can recreate a deleted user if your app keeps sending their ID. Connectors for these services also suppress the ID, so the user stays gone.
-
----
-
-## Supported
-
-### Databases
-
-| Adapter | Status |
-|---|---|
-| Drizzle (Postgres, MySQL, SQLite) | v0.1 |
-| Prisma | v0.1 |
-| TypeORM (Postgres, MySQL, SQLite and others) | v0.1 |
-| Kysely | planned |
-
-### Services
-
-| Service | Erase | Export | Status |
-|---|---|---|---|
-| Stripe | yes (redaction) | yes | v0.1 |
-| AWS S3 / Cloudflare R2 | yes | yes | v0.1 |
-| PostHog | yes | yes | v0.1 |
-| Resend | contacts | yes | v0.1 |
-| Segment | yes | no | planned |
-| Mixpanel | yes | yes | planned |
-| Amplitude | yes | yes | planned |
-| Intercom | yes | yes | planned |
-| SendGrid | yes | no | planned |
-| Algolia | yes | no | planned |
-
-Services with no deletion API (for example Sentry) become tracked manual tasks in the receipt, so nothing is forgotten.
-
-### Writing your own connector
+Add your own with `defineConnector`:
 
 ```ts
 import { defineConnector } from "sandprint";
@@ -547,97 +296,47 @@ export const myCrm = defineConnector({
     if (!res.ok && res.status !== 404) throw new Error(`my-crm responded ${res.status}`);
     return { state: "confirmed" };
   },
-  async export(email, ctx) {
-    const res = await ctx.fetch(`https://api.mycrm.com/contacts/${email}`);
-    return res.json();
-  },
 });
 ```
 
-Throw on errors. Sandprint retries and records the final state on the receipt.
+Throw on errors. Sandprint retries and records the result.
 
----
-
-## FAQ
-
-**Does Sandprint store my users' data?**
-No. It runs inside your app, against your database. Receipts, jobs and the erased list hold hashed IDs and counts only. A service job keeps the user's id in that service, like a Stripe customer id, until the job succeeds.
-
-**Is this legal advice?**
-No. Sandprint gives you the tools. You decide retention rules with your legal team.
-
-**Why not just use `ON DELETE CASCADE`?**
-Cascades cannot anonymize shared data, cannot keep invoices, cannot reach Stripe or S3, and cannot prove what happened.
-
-**What if a step fails?**
-The database part rolls back fully. Service jobs retry and resume. The receipt shows which step is pending.
-
-## Roadmap
-
-- v0.1: Drizzle, Prisma, Stripe, S3/R2, PostHog, Resend, better-auth plugin, CLI (`init`, `check`, `replay`)
-- v0.2: Kysely, Segment, Mixpanel, Amplitude, Intercom, free-text scan for emails in JSON and text columns
-- Sandprint Cloud: request tracking with legal deadlines, receipt storage, auditor reports
-
-## Development
-
-Requires Node.js 24+ (26 recommended, see `.nvmrc`) and pnpm (run `corepack enable` once).
-
-```bash
-git clone https://github.com/sandprint/sandprint.git
-cd sandprint
-pnpm install
-```
+## Commands
 
 | Command | What it does |
 |---|---|
-| `pnpm test` | Run all tests against a real Postgres (PGlite), no Docker needed |
-| `pnpm test:watch` | Re-run tests on every change |
-| `pnpm typecheck` | Check types without building |
-| `pnpm build` | Build the package into `packages/sandprint/dist` |
-| `pnpm dev` | Rebuild on every change |
-| `pnpm clean` | Remove build output |
-| `pnpm reset` | Remove build output and all `node_modules`, then reinstall |
-| `pnpm outdated -r` | List dependencies with newer versions |
-| `pnpm update -r` | Update dependencies within allowed ranges |
-| `pnpm update -r --latest` | Update dependencies to their latest versions |
+| `npx sandprint init` | Write `sandprint.config.ts` from your schema |
+| `npx sandprint check` | Fail CI when data has no rule |
+| `npx sandprint migrate` | Print the SQL or Prisma models for Sandprint's tables |
+| `npx sandprint keygen` | Create the keys that sign receipts |
+| `npx sandprint verify <receipt.json> --key <public.pem>` | Check a receipt was not changed |
+| `npx sandprint status <receipt id>` | Show where each service stands |
+| `npx sandprint resume` | Retry services that failed |
+| `npx sandprint erased` | Print the list of erased users |
+| `npx sandprint replay --from <file>` | Erase restored users again |
 
-Try the CLI locally:
+Run `npx sandprint --help` for every option.
 
-```bash
-pnpm build
-node packages/sandprint/dist/cli/index.js --help
-```
+## FAQ
 
-Test the package in another app before publishing:
+**Does Sandprint send my data anywhere?**
+No. It runs inside your app, against your own database. Its tables hold hashed ids and counts. A service job keeps the user's id in that service, like a Stripe customer id, only until the job succeeds.
 
-```bash
-cd packages/sandprint
-pnpm pack
-# in your app:
-npm install /path/to/sandprint-0.0.1.tgz
-```
+**Is this legal advice?**
+No. Sandprint is the tool. You decide what to keep and for how long.
 
-### Release
+**Why not just use `ON DELETE CASCADE`?**
+A cascade cannot anonymize shared data, keep invoices, reach Stripe or S3, or prove what happened.
 
-Publishing to npm happens on GitHub when a release is created by hand. Pushing code never publishes.
+**What if something fails?**
+The database part rolls back fully, so nothing changes. Outside services retry, and `resume` finishes them later.
 
-1. Bump the version and push:
+**What does Sandprint not do yet?**
+It does not scan free text, like a message body, for personal data. Your rules decide which columns are cleared.
 
-```bash
-cd packages/sandprint
-npm version patch --no-git-tag-version   # or minor, major
-cd ../..
-git commit -am "Release v0.0.2"
-git push
-```
+## Contributing
 
-2. On GitHub: Releases, Draft a new release, create tag `v0.0.2` (must match the version in `packages/sandprint/package.json`), write notes, Publish release.
-
-3. The Release workflow tests, builds and publishes to npm with provenance. A tag with a dash, like `v0.1.0-beta.1`, publishes under the `next` tag instead of `latest`.
-
-Every push and pull request runs the CI workflow: typecheck, tests, build and a package check on Node 22, 24 and 26.
-
-When a pull request conflicts with `main`, the Conflicts workflow turns it into a draft, adds the `has conflicts` label and leaves a comment, so it cannot be merged. Once the conflicts are fixed and pushed, it removes the label and marks the pull request ready again. It also checks every open pull request each time `main` changes.
+See [CONTRIBUTING.md](https://github.com/sandprint/sandprint/blob/main/CONTRIBUTING.md).
 
 ## License
 

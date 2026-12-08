@@ -178,6 +178,7 @@ describe("erase with saved receipts", () => {
     expect(replayed[0]!.userHash).toBe(list[0]!.userHash);
     expect((await client.query("select id from users order by id")).rows).toEqual([{ id: "u2" }, { id: "u3" }]);
     expect((await client.query("select id from avatars")).rows).toEqual([{ id: "a2" }]);
+    expect(await sandprint.erased()).toEqual(list);
   });
 
   it("works without Sandprint's tables when the store is off, and explains when they are missing", async () => {
@@ -200,3 +201,48 @@ describe("erase with saved receipts", () => {
     expect((await sandprint.preview("u3")).tables.find((t) => t.table === "avatars")?.rows).toBe(0);
   });
 });
+
+describe("user.clear", () => {
+  async function cycle() {
+    const client = new PGlite();
+    await client.exec(`
+      create table people (id text primary key, email text, photo_id integer);
+      create table photos (id integer primary key, owner_id text references people(id), path text);
+      alter table people add foreign key (photo_id) references photos(id);
+      insert into people values ('p1', 'lulit@example.com', null), ('p2', 'dawit@example.com', null);
+      insert into photos values (1, 'p1', 'one.png'), (2, 'p2', 'two.png');
+      update people set photo_id = 1 where id = 'p1';
+      update people set photo_id = 2 where id = 'p2';
+    `);
+    await client.exec(migrationSql("postgres"));
+    return { client, db: drizzle(client) };
+  }
+  const people = pgTable("people", { id: text("id").primaryKey(), email: text("email"), photoId: text("photo_id") });
+  const photos = pgTable("photos", { id: text("id").primaryKey(), ownerId: text("owner_id"), path: text("path") });
+  const config = (db: unknown, clear?: string[]) =>
+    defineSandprint({
+      db: drizzleAdapter(db as never),
+      user: { link: people.id, clear },
+      tables: { photos: { link: photos.ownerId, action: "delete" } },
+      receipts: { privateKey: keys.privateKey, salt: "s" },
+    });
+
+  it("fails and changes nothing when the user row points to rows deleted before it", async () => {
+    const { client, db } = await cycle();
+    await expect(config(db).erase("p1")).rejects.toThrow();
+    expect((await client.query("select count(*)::int as n from photos")).rows[0]).toEqual({ n: 2 });
+  });
+
+  it("clears those columns on the user row first", async () => {
+    const { client, db } = await cycle();
+    const receipt = await config(db, ["photoId"]).erase("p1");
+    expect(receipt.verified).toBe(true);
+    expect((await client.query("select id from people")).rows).toEqual([{ id: "p2" }]);
+    expect((await client.query("select id, owner_id from photos")).rows).toEqual([{ id: 2, owner_id: "p2" }]);
+  });
+
+  it("refuses a clear list that is not column names", () => {
+    expect(() => config({}, [1 as unknown as string])).toThrow(/user.clear/);
+  });
+});
+

@@ -81,7 +81,8 @@ describe("analyzeSchema", () => {
   });
 
   it("warns about personal data with no link, and tables that point at changed rows", () => {
-    expect(analysis.warnings.some((w) => w.startsWith("Personal data with no link to users") && w.includes("contacts (email)"))).toBe(true);
+    expect(analysis.warnings.some((w) => w.includes("contacts.email can hold the user's email") && w.includes('from: "email"'))).toBe(true);
+    expect(analysis.warnings.some((w) => w.startsWith("Personal data with no link") && w.includes("contacts"))).toBe(false);
     expect(analysis.warnings.some((w) => w.startsWith("posts rows are deleted"))).toBe(false);
     expect(byName("tags")).toMatchObject({ linkKind: "path", action: "decide", via: [{ ref: "posts", column: "authorId" }] });
   });

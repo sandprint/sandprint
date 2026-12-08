@@ -120,7 +120,7 @@ export interface Connector {
 
 export interface SandprintConfig<L> {
   db: DbAdapter<L>;
-  user: { link: L };
+  user: { link: L; clear?: string[] };
   tables: Record<string, TableRule<L>>;
   services?: Connector[];
   receipts: {

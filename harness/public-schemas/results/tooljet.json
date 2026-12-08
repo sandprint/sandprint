@@ -87,10 +87,7 @@
         "link": "user",
         "linkKind": "foreignKey",
         "action": "keep",
-        "why": "shared record the user only created. Kept, and the user reference is removed",
-        "strip": [
-          "app"
-        ]
+        "why": "shared record the user only created. Kept, and the user reference is removed"
       },
       {
         "table": "apps",
@@ -141,12 +138,8 @@
         "action": "anonymize",
         "why": "content other people may see or reply to",
         "fields": {
-          "comment": "[deleted]",
-          "thread": null
-        },
-        "strip": [
-          "thread"
-        ]
+          "comment": "[deleted]"
+        }
       },
       {
         "table": "component_users",
@@ -266,10 +259,7 @@
         "link": "user",
         "linkKind": "foreignKey",
         "action": "keep",
-        "why": "looks financial. Confirm how long the law says to keep it",
-        "strip": [
-          "email"
-        ]
+        "why": "looks financial. Confirm how long the law says to keep it. email cannot be empty, so it stays. Replace it with anonymize if needed"
       },
       {
         "table": "organization_users",
@@ -353,11 +343,7 @@
         "link": "resolvedByUser",
         "linkKind": "foreignKey",
         "action": "keep",
-        "why": "shared record the user only created. Kept, and the user reference is removed",
-        "strip": [
-          "workflowExecution",
-          "executionNode"
-        ]
+        "why": "shared record the user only created. Kept, and the user reference is removed"
       },
       {
         "table": "workflow_execution_edges",
@@ -397,14 +383,18 @@
       }
     ],
     "warnings": [
-      "Personal data with no link to users, so Sandprint cannot erase it yet: user_ban_list (email); selfhost_customers (name, email, hostname); selfhost_customer_licenses (email)",
+      "Personal data with no link to users, so Sandprint cannot erase it yet: selfhost_customers (name, hostname)",
       "Tables point to each other, so one side must be cleared first: workflow_executions.startNode. Use ON DELETE SET NULL or CASCADE on those foreign keys, or deletion can fail",
+      "apps rows may be deleted, but app_versions.app must point to them and cannot be cleared. Delete those rows too (a path rule through apps), or use ON DELETE CASCADE on that foreign key, or deletion can fail",
       "comments: links to users in more than one column. Sandprint uses \"user\". Check organization",
       "createdBy has no foreign key on organization_git_sync_branches, internal_table_migrations. Sandprint guessed it holds a users id. Confirm, or remove those rules",
       "dist/ormconfig.js exports DataSource options (ormconfig), not a DataSource. The config needs a DataSource: create one from these options and pass it with --db and --db-export",
       "files rows are deleted, but rows with no rule still point to them (plugins.indexFile, plugins.operationsFile, plugins.iconFile, plugins.manifestFile). Add rules for them, or use ON DELETE CASCADE or SET NULL on those foreign keys, or deletion can fail",
       "the data source import points to built code (dist/ormconfig.js). Change it to your source file, or pass --db ./src/.../data-source.ts",
-      "userId has no foreign key on organization_ai_credit_history, selfhost_customers_ai_credit_history, notification_recipients, datasource_user_token_data, ai_attachments. Sandprint guessed it holds a users id. Confirm, or remove those rules"
+      "userId has no foreign key on organization_ai_credit_history, selfhost_customers_ai_credit_history, notification_recipients, datasource_user_token_data, ai_attachments. Sandprint guessed it holds a users id. Confirm, or remove those rules",
+      "user_ban_list.email, selfhost_customers.email, selfhost_customer_licenses.email can hold the user's email, also in rows that belong to other people. To clear it there, add a rule with link on that column and from: \"email\", for example with anonymize",
+      "workflow_execution_nodes rows may be deleted, but workflow_approval_requests.executionNode must point to them and cannot be cleared. Delete those rows too (a path rule through workflow_execution_nodes), or use ON DELETE CASCADE on that foreign key, or deletion can fail",
+      "workflow_executions rows may be deleted, but workflow_approval_requests.workflowExecution must point to them and cannot be cleared. Delete those rows too (a path rule through workflow_executions), or use ON DELETE CASCADE on that foreign key, or deletion can fail"
     ]
   }
 }

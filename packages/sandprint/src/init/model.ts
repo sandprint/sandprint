@@ -7,6 +7,7 @@ export interface ModelColumn {
   dbName: string;
   primary: boolean;
   boolean?: boolean;
+  notNull?: boolean;
 }
 
 export interface ModelTable {
@@ -56,7 +57,7 @@ export interface SchemaTable {
 }
 
 export interface Analysis {
-  users: { source: number; ref: string; dbName: string; idColumn: string };
+  users: { source: number; ref: string; dbName: string; idColumn: string; clear?: string[] };
   tables: AnalyzedTable[];
   warnings: string[];
   schema: SchemaTable[];
@@ -132,9 +133,12 @@ function pickUsers(tables: ModelTable[], wanted?: string): ModelTable {
     if (!match) throw new Error(`Sandprint: no table named "${wanted}" in your schema`);
     return match;
   }
-  const match = tables.find((t) => /^(users?|app_?users?|members?)$/i.test(t.dbName) || /^users?$/i.test(t.ref));
-  if (!match) throw new Error("Sandprint: could not find your users table. Pass it with --users <name>");
-  return match;
+  const patterns = [/^users?$/i, /^app_?users?$/i, /^members?$/i];
+  for (const pattern of patterns) {
+    const match = tables.find((t) => pattern.test(t.dbName) || pattern.test(t.ref));
+    if (match) return match;
+  }
+  throw new Error("Sandprint: could not find your users table. Pass it with --users <name>");
 }
 
 interface SuggestContext {
@@ -149,6 +153,9 @@ function suggest(table: ModelTable, linkKey: string, context: SuggestContext): P
   const otherTargets = table.foreignKeys.filter((fk) => fk.target !== context.users && fk.target !== table);
   const others = table.columns.filter((c) => c.key !== linkKey && !c.primary);
   const personal = others.filter((c) => isPersonal(c, table));
+  const clearable = personal.filter((c) => !c.notNull).map((c) => c.key);
+  const required = personal.filter((c) => c.notNull).map((c) => c.key);
+  const left = required.length > 0 ? `. ${required.join(", ")} cannot be empty, so ${required.length === 1 ? "it stays" : "they stay"}. Replace ${required.length === 1 ? "it" : "them"} with anonymize if needed` : "";
   const link = table.columns.find((c) => c.key === linkKey);
 
   if (table.junction) return { action: "delete", why: "link table between the user and other rows" };
@@ -156,13 +163,13 @@ function suggest(table: ModelTable, linkKey: string, context: SuggestContext): P
     if (AUDIT_TABLE.test(name)) {
       return { action: "keep", why: "audit trail, usually kept for security or legal reasons. Confirm retention", keepLink: true };
     }
-    return { action: "keep", why: "shared record the user only created. Kept, and the user reference is removed", strip: personal.map((c) => c.key) };
+    return { action: "keep", why: `shared record the user only created. Kept, and the user reference is removed${left}`, strip: clearable };
   }
   if (tableWords(table).some((w) => AUDIT_ONLY.test(w))) {
     return { action: "keep", why: "audit trail or history, usually kept for security or legal reasons. Confirm retention", keepLink: true };
   }
   if (FINANCIAL.test(name) || context.billingParent) {
-    return { action: "keep", why: "looks financial. Confirm how long the law says to keep it", strip: personal.map((c) => c.key) };
+    return { action: "keep", why: `looks financial. Confirm how long the law says to keep it${left}`, strip: clearable };
   }
   if (/owner|creator/i.test(linkKey) && SHARED_SPACE.test(name)) {
     return { action: "transferOrDelete", why: "shared space owned by the user. Decide who takes it over" };
@@ -175,7 +182,10 @@ function suggest(table: ModelTable, linkKey: string, context: SuggestContext): P
     const fields: Record<string, string | null> = {};
     for (const c of others) {
       if (CONTENT.test(snake(c.key)) || CONTENT.test(c.dbName)) fields[c.key] = "[deleted]";
-      else if (isPersonal(c, table)) fields[c.key] = /name/i.test(c.key) ? "Deleted user" : null;
+      else if (isPersonal(c, table)) {
+        if (/name/i.test(c.key)) fields[c.key] = "Deleted user";
+        else if (!c.notNull) fields[c.key] = null;
+      }
     }
     if (Object.keys(fields).length > 0) return { action: "anonymize", why: "content other people may see or reply to", fields };
   }
@@ -276,6 +286,7 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
 
   const removesRows = (t: AnalyzedTable) => t.action === "delete" || t.action === "transferOrDelete" || t.action === "decide";
   const blockers = new Map<string, string[]>();
+  const required = new Map<string, string[]>();
   const handledByDb = (fk: ModelForeignKey) => fk.onDelete === "cascade" || fk.onDelete === "set null";
   const followable = (t: AnalyzedTable) => t.action !== "transferOrDelete";
 
@@ -343,9 +354,23 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
       }
       if (!parent.after.includes(childRule.key)) parent.after.push(childRule.key);
       if ((childRule.action === "keep" || childRule.action === "anonymize") && fk.columnKey !== childRule.linkColumn) {
+        if (child.columns.find((c) => c.key === fk.columnKey)?.notNull) {
+          if (!handledByDb(fk)) group(required, fk.target.dbName, `${child.dbName}.${fk.columnKey}`);
+          continue;
+        }
         childRule.strip = [...new Set([...(childRule.strip ?? []), fk.columnKey])];
         if (childRule.action === "anonymize") childRule.fields = { ...childRule.fields, [fk.columnKey]: null };
       }
+    }
+  }
+  const clear: string[] = [];
+  for (const fk of users.foreignKeys) {
+    const target = result.get(fk.target);
+    if (!target || fk.target === users || target.linkKind === "owned" || !removesRows(target) || handledByDb(fk)) continue;
+    if (users.columns.find((c) => c.key === fk.columnKey)?.notNull) {
+      warnings.push(`${users.dbName}.${fk.columnKey} must point to a ${fk.target.dbName} row, and those rows are deleted before the user. Use ON DELETE CASCADE on that foreign key, or deletion can fail`);
+    } else if (!clear.includes(fk.columnKey)) {
+      clear.push(fk.columnKey);
     }
   }
   for (const table of tables) {
@@ -354,6 +379,11 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
       const parent = result.get(fk.target);
       if (parent && removesRows(parent) && !handledByDb(fk)) group(blockers, fk.target.dbName, `${table.dbName}.${fk.columnKey}`);
     }
+  }
+  for (const [parent, refs] of required) {
+    warnings.push(
+      `${parent} rows may be deleted, but ${refs.join(", ")} must point to them and cannot be cleared. Delete those rows too (a path rule through ${parent}), or use ON DELETE CASCADE on that foreign key, or deletion can fail`,
+    );
   }
   for (const [parent, refs] of blockers) {
     warnings.push(
@@ -367,10 +397,24 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
     );
   }
 
+  const EMAIL = /^(e_?mail|email_?address)$/i;
+  const userEmail = users.columns.find((c) => EMAIL.test(snake(c.key)) || EMAIL.test(c.dbName));
+  const byEmail = userEmail
+    ? tables.filter((t) => t !== users && (!result.has(t) || result.get(t)!.linkKind === "path") && t.columns.some((c) => EMAIL.test(snake(c.key)) || EMAIL.test(c.dbName)))
+    : [];
+  if (userEmail && byEmail.length > 0) {
+    const labels = byEmail.map((t) => `${t.dbName}.${t.columns.find((c) => EMAIL.test(snake(c.key)) || EMAIL.test(c.dbName))!.key}`);
+    warnings.push(
+      `${labels.join(", ")} can hold the user's email, also in rows that belong to other people. To clear it there, add a rule with link on that column and from: "${userEmail.key}", for example with anonymize`,
+    );
+  }
+
   const noLink: string[] = [];
   const throughParent: string[] = [];
-  for (const { table, columns } of unlinkedPersonal) {
+  for (const { table, columns: all } of unlinkedPersonal) {
     if (result.has(table)) continue;
+    const columns = byEmail.includes(table) ? all.filter((key) => !EMAIL.test(snake(key))) : all;
+    if (columns.length === 0) continue;
     const label = `${table.dbName} (${columns.join(", ")})`;
     const parents = table.foreignKeys.filter((fk) => result.has(fk.target));
     if (parents.length === 0) noLink.push(label);
@@ -399,5 +443,5 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
     columns: t.columns.map((c) => c.key),
     personal: t.columns.filter((c) => isPersonal(c, t)).map((c) => c.key),
   }));
-  return { users: { source: users.source, ref: users.ref, dbName: users.dbName, idColumn }, tables: list, warnings, schema };
+  return { users: { source: users.source, ref: users.ref, dbName: users.dbName, idColumn, ...(clear.length > 0 ? { clear } : {}) }, tables: list, warnings, schema };
 }

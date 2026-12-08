@@ -5,7 +5,6 @@ import { getTableConfig as sqliteConfig, SQLiteTable } from "drizzle-orm/sqlite-
 import { sqlStore, type Dialect, type RunSql } from "../core/store.js";
 import type { DbAdapter, DbTx, Row } from "../core/types.js";
 
-export { sandprintMySqlTables, sandprintPgTables, sandprintSqliteTables } from "./tables.js";
 
 type Query = PromiseLike<unknown> & {
   from(table: Table): Query;

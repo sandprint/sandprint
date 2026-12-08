@@ -45,6 +45,7 @@ export function typeormModel(metadatas: EntityMetadata[]): ModelTable[] {
         dbName: c.databaseName,
         primary: c.isPrimary && main.tableType !== "junction",
         boolean: c.type === Boolean || c.type === "boolean" || c.type === "bool",
+        notNull: !c.isNullable,
       })),
       foreignKeys: [],
     };
@@ -113,7 +114,8 @@ export function pickDataSource(module: Record<string, unknown>): Picked {
   for (const [name, value] of entries) {
     if (isDataSource(value)) return { name, dataSource: value };
   }
-  const options = [...entries].reverse().find(([, value]) => isOptions(value));
+  const sameAsDefault = entries.find(([name, value]) => name !== "default" && value === module.default && isOptions(value));
+  const options = sameAsDefault ?? [...entries].reverse().find(([, value]) => isOptions(value));
   if (options) return { name: options[0], options: options[1] as { type: string; entities: unknown } };
   throw new Error("Sandprint: no TypeORM DataSource or DataSource options export found in that file");
 }

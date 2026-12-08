@@ -1,5 +1,5 @@
 import { existsSync, writeFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import type { DataSource } from "typeorm";
 import { findSchemaPaths, importPath, loadModule, loadSchemas, toSources } from "./load.js";
 import type { Analysis } from "./model.js";
@@ -43,13 +43,37 @@ function detectOrm(options: Pick<InitOptions, "cwd" | "orm" | "schema" | "dataSo
   throw new Error("Sandprint: no drizzle.config, Prisma schema or TypeORM data source found. Pass --schema <path> (Drizzle or Prisma) or --data-source <path> (TypeORM)");
 }
 
+const DB_FILES = ["db", "src/db", "lib/db", "src/lib/db", "server/db", "src/server/db", "app/db", "src/app/db", "utils/db", "src/utils/db"];
+const PRISMA_FILES = ["lib/prisma", "src/lib/prisma", "prisma/client", "src/prisma", "server/prisma", "src/server/prisma", "utils/prisma", "src/utils/prisma", ...DB_FILES];
+const EXTENSIONS = [".ts", ".mts", ".js", ".mjs"];
+
+function findDbFile(cwd: string, candidates: string[]): string | undefined {
+  for (const base of candidates) {
+    for (const name of [base, `${base}/index`]) {
+      for (const ext of EXTENSIONS) {
+        const file = join(cwd, `${name}${ext}`);
+        if (existsSync(file)) return file;
+      }
+    }
+  }
+  return undefined;
+}
+
+function dbImportFor(options: InitOptions, outFile: string, analysis: Analysis, candidates: string[]): string {
+  if (options.db) return importPath(outFile, resolve(options.cwd, options.db));
+  const found = findDbFile(options.cwd, candidates);
+  if (found) return importPath(outFile, found).replace(/\.(ts|mts|js|mjs)$/, "");
+  analysis.warnings.unshift("could not find the file that exports your database client. Fix the import at the top of the config, or run init again with --db <path>");
+  return "./db";
+}
+
 export type ProjectOptions = Pick<InitOptions, "cwd" | "orm" | "schema" | "dataSource" | "users">;
 
 async function analyzeDrizzleProject(options: ProjectOptions, outFile: string) {
   const paths = await findSchemaPaths(options.cwd, options.schema);
   const sources = toSources(outFile, await loadSchemas(options.cwd, paths));
   const { analyzeSchema } = await import("./analyze.js");
-  return { sources, analysis: analyzeSchema(sources, { usersTable: options.users }) };
+  return { sources, paths, analysis: analyzeSchema(sources, { usersTable: options.users }) };
 }
 
 async function analyzeTypeOrmProject(options: ProjectOptions) {
@@ -86,7 +110,7 @@ export async function analyzeProject(options: ProjectOptions): Promise<{ orm: Or
 }
 
 async function initDrizzle(options: InitOptions, outFile: string): Promise<{ analysis: Analysis; config: string }> {
-  const { sources, analysis } = await analyzeDrizzleProject(options, outFile);
+  const { sources, analysis, paths } = await analyzeDrizzleProject(options, outFile);
 
   const used = [...new Set([analysis.users.source, ...analysis.tables.flatMap((t) => [t.source, ...(t.via ?? []).map((v) => v.source)])])].sort(
     (a, b) => a - b,
@@ -101,7 +125,7 @@ async function initDrizzle(options: InitOptions, outFile: string): Promise<{ ana
   const config = renderConfig(analysis, {
     orm: "drizzle",
     schemaImports: used.map((s) => sources[s]!.importPath),
-    dbImport: options.db ? importPath(outFile, resolve(options.cwd, options.db)) : "./db",
+    dbImport: dbImportFor(options, outFile, analysis, [...new Set(paths.map((p) => relative(options.cwd, join(dirname(p), "db")).replace(/\\/g, "/"))), ...DB_FILES]),
     dbExport: options.dbExport,
   });
   return { analysis, config };
@@ -134,7 +158,7 @@ function initPrisma(options: InitOptions, outFile: string): { analysis: Analysis
   const { analysis } = analyzePrismaProject(options);
   const config = renderConfig(analysis, {
     orm: "prisma",
-    dbImport: options.db ? importPath(outFile, resolve(options.cwd, options.db)) : "./db",
+    dbImport: dbImportFor(options, outFile, analysis, PRISMA_FILES),
     dbExport: options.dbExport,
   });
   return { analysis, config };
@@ -156,7 +180,7 @@ export function analysisJson(result: InitResult) {
   const { analysis } = result;
   return {
     orm: result.orm,
-    users: { table: analysis.users.dbName, id: analysis.users.idColumn },
+    users: { table: analysis.users.dbName, id: analysis.users.idColumn, ...(analysis.users.clear ? { clear: analysis.users.clear } : {}) },
     tables: analysis.tables
       .map((t) => ({
         table: t.dbName,

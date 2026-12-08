@@ -120,6 +120,13 @@ export function compare(config: SandprintConfig<unknown>, analysis: Analysis, te
     }
   }
 
+  const usersTable = find(users);
+  for (const column of config.user.clear ?? []) {
+    if (usersTable && !usersTable.columns.includes(column)) {
+      issues.push({ table: users, column, message: `user.clear lists ${column}, but ${users} has no such column` });
+    }
+  }
+
   const ruled = new Map<string, { key: string; rule: AnyRule }>();
   for (const [key, rule] of Object.entries(config.tables as Record<string, AnyRule>)) {
     const line = lineOf(text, key);

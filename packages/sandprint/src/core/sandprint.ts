@@ -1,6 +1,6 @@
 import { orderTables } from "./graph.js";
 import { hashUserId, newReceiptId, signReceipt } from "./receipt.js";
-import { noStore } from "./store.js";
+import { noStore, StoreMissingError } from "./store.js";
 import type {
   Connector,
   ConnectorContext,
@@ -107,6 +107,9 @@ const ACTIONS = new Set(["delete", "anonymize", "keep", "transferOrDelete"]);
 function validate<L>(config: SandprintConfig<L>): void {
   if (!config.receipts?.privateKey) throw new ConfigError("receipts.privateKey is missing. Create one with `npx sandprint keygen`");
   if (!config.receipts?.salt) throw new ConfigError("receipts.salt is missing");
+  if (config.user.clear !== undefined && (!Array.isArray(config.user.clear) || config.user.clear.some((c) => typeof c !== "string"))) {
+    throw new ConfigError("user.clear must list column names of the user row");
+  }
   for (const [name, rule] of Object.entries(config.tables) as [string, { action: string; reason?: string; fields?: object; resolve?: unknown; link?: unknown; from?: unknown }][]) {
     if (!ACTIONS.has(rule.action)) {
       throw new ConfigError(`table "${name}" has action "${rule.action}". Choose delete, anonymize, keep or transferOrDelete`);
@@ -300,6 +303,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
       const userRow = await loadUser(tx, userId);
       const results: ReceiptPayload["tables"] = [];
       const jobs: Job[] = [];
+      if (user.clear?.length) await tx.update(user.link, userId, Object.fromEntries(user.clear.map((c) => [c, null])));
 
       for (const table of before) await applyRule(tx, table, userId, userId, results, jobs, receiptId);
       results.push({ table: "user", action: "delete", rows: await tx.delete(user.link, userId) });
@@ -309,7 +313,8 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
       for (const table of [...before, ...owned]) {
         const rule = tables[table]!;
         const value = target(table, userId, userRow);
-        if (value !== null && (rule.action === "delete" || rule.action === "transferOrDelete")) {
+        const unlinked = rule.from === undefined && (rule.action === "anonymize" || rule.action === "keep") && !rule.keepLink;
+        if (value !== null && (rule.action === "delete" || rule.action === "transferOrDelete" || unlinked)) {
           const rows = await tx.count(rule.link, value);
           if (rows > 0) leftovers.push({ table, rows });
         }
@@ -407,6 +412,13 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     const erased = new Set(list.map((e) => e.userHash));
     const results: ReplayResult[] = [];
     if (erased.size === 0) return results;
+    if (options.from && useStore) {
+      try {
+        for (const entry of list) await db.store.markErased(entry.userHash, entry.erasedAt);
+      } catch (error) {
+        if (!(error instanceof StoreMissingError)) throw error;
+      }
+    }
     for (const value of await db.values(user.link)) {
       if (value === null || value === undefined) continue;
       const userId = String(value);

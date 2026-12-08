@@ -22,6 +22,17 @@ function config(tables: Record<string, unknown>, ignore?: Record<string, string>
 }
 
 describe("check", () => {
+  it("flags a user.clear column that is not on the users table", () => {
+    const base = config({
+      sessions: { link: sessions.userId, action: "delete" },
+      orders: { link: orders.userId, action: "keep", reason: "Tax law", strip: ["phone", "city"] },
+      messages: { link: path(messages.chatId, chats.userId), action: "delete" },
+      chats: { link: chats.userId, action: "delete", after: ["messages"] },
+    }, { leads: "Marketing list, removed by the CRM" });
+    const issues = compare({ ...base, user: { link: users.id, clear: ["email", "nope"] } }, analysis);
+    expect(issues.map((i) => i.message)).toEqual(["user.clear lists nope, but users has no such column"]);
+  });
+
   it("passes when every link and personal column has a rule or a reason", () => {
     const issues = compare(
       config(

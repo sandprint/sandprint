@@ -52,6 +52,36 @@
         "default": "./dist/drizzle/index.cjs"
       }
     },
+    "./drizzle/pg": {
+      "import": {
+        "types": "./dist/drizzle/pg.d.ts",
+        "default": "./dist/drizzle/pg.js"
+      },
+      "require": {
+        "types": "./dist/drizzle/pg.d.cts",
+        "default": "./dist/drizzle/pg.cjs"
+      }
+    },
+    "./drizzle/mysql": {
+      "import": {
+        "types": "./dist/drizzle/mysql.d.ts",
+        "default": "./dist/drizzle/mysql.js"
+      },
+      "require": {
+        "types": "./dist/drizzle/mysql.d.cts",
+        "default": "./dist/drizzle/mysql.cjs"
+      }
+    },
+    "./drizzle/sqlite": {
+      "import": {
+        "types": "./dist/drizzle/sqlite.d.ts",
+        "default": "./dist/drizzle/sqlite.js"
+      },
+      "require": {
+        "types": "./dist/drizzle/sqlite.d.cts",
+        "default": "./dist/drizzle/sqlite.cjs"
+      }
+    },
     "./prisma": {
       "import": {
         "types": "./dist/prisma/index.d.ts",

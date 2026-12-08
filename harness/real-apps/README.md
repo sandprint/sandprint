@@ -34,4 +34,4 @@ A failure is not always a Sandprint bug. It can also mean the rule needs a diffe
 | brocoders/nestjs-boilerplate | TypeORM | `npm run migration:run`, `npm run seed:run:relational` | Uses the built `dist/database/data-source.js` |
 | documenso/documenso | Prisma | the SQL files in `packages/prisma/migrations` | Client made with Prisma 7 and `@prisma/adapter-pg`. `Organisation` needs a `resolve()` that gives each organisation to another admin, deletes it when Alice is alone, and stops when only non-admins are left |
 
-Known results that are not Sandprint bugs: in documenso, Bob's contract sent to Alice still holds her name and email as a recipient. Sandprint cannot find rows by email yet.
+Known results that are not Sandprint bugs: in documenso, Bob's row as a recipient of Alice's own contract goes away with her contract. Alice as a recipient of Bob's contract needs a rule that matches her email, `link("Recipient", "email")` with `from: "email"`, which anonymizes her name and email there.

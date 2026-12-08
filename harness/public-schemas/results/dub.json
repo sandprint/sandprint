@@ -219,7 +219,8 @@
       }
     ],
     "warnings": [
-      "Personal data with no link to User, so Sandprint cannot erase it yet: ProjectInvite (email)"
+      "Customer.email, ProjectInvite.email can hold the user's email, also in rows that belong to other people. To clear it there, add a rule with link on that column and from: \"email\", for example with anonymize",
+      "could not find the file that exports your database client. Fix the import at the top of the config, or run init again with --db <path>"
     ]
   }
 }

@@ -141,3 +141,15 @@ describe("sandprint with drizzle", () => {
     await expect(build().erase("nobody")).rejects.toThrow(UserNotFoundError);
   });
 });
+
+describe("Sandprint's tables for drizzle-kit", () => {
+  it("exports each table on its own, so drizzle-kit finds them with export *", async () => {
+    const { getTableColumns, getTableName, is, Table } = await import("drizzle-orm");
+    const modules = [await import("../src/drizzle/pg.js"), await import("../src/drizzle/mysql.js"), await import("../src/drizzle/sqlite.js")];
+    for (const module of modules as Record<string, unknown>[]) {
+      const tables = Object.values(module).filter((v) => is(v, Table)) as InstanceType<typeof Table>[];
+      expect(tables.map((t) => getTableName(t)).sort()).toEqual(["sandprint_erased", "sandprint_jobs", "sandprint_receipts"]);
+      expect(Object.values(getTableColumns(tables.find((t) => getTableName(t) === "sandprint_jobs")!)).map((c) => c.name)).toContain("external_ref");
+    }
+  });
+});

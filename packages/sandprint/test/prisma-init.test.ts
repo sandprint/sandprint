@@ -81,7 +81,7 @@ describe("prisma schema reader", () => {
     expect(table("Person").columns.find((c) => c.key === "id")?.primary).toBe(true);
     expect(table("Person").columns.find((c) => c.key === "isAdmin")?.boolean).toBe(true);
     expect(table("Person").columns.map((c) => c.key)).not.toContain("chats");
-    expect(table("Vote").columns.filter((c) => c.primary)).toEqual([]);
+    expect(table("Vote").columns.filter((c) => c.primary).map((c) => c.key)).toEqual(["messageId", "voterRef"]);
   });
 
   it("reads relations with their delete rule, name and uniqueness", () => {

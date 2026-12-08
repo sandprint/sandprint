@@ -5,6 +5,9 @@ export default defineConfig([
     entry: {
       index: "src/index.ts",
       "drizzle/index": "src/drizzle/index.ts",
+      "drizzle/pg": "src/drizzle/pg.ts",
+      "drizzle/mysql": "src/drizzle/mysql.ts",
+      "drizzle/sqlite": "src/drizzle/sqlite.ts",
       "prisma/index": "src/prisma/index.ts",
       "typeorm/index": "src/typeorm/index.ts",
       "connectors/index": "src/connectors/index.ts",

@@ -3,6 +3,7 @@ import { dirname, extname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createJiti } from "jiti";
 import type { SchemaSource } from "./analyze.js";
+import { decoratorRequire } from "./decorators.js";
 
 const CONFIG_FILES = ["drizzle.config.ts", "drizzle.config.mts", "drizzle.config.js", "drizzle.config.mjs"];
 const CODE = new Set([".ts", ".mts", ".cts", ".js", ".mjs", ".cjs"]);
@@ -47,6 +48,8 @@ export async function loadSchemas(cwd: string, paths: string[]): Promise<{ file:
 }
 
 export async function loadModule(cwd: string, file: string): Promise<Record<string, unknown>> {
+  const load = decoratorRequire(cwd);
+  if (load) return load(file) as Record<string, unknown>;
   return (await jiti(cwd).import(file)) as Record<string, unknown>;
 }
 

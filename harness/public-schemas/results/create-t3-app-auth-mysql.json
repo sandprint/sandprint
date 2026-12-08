@@ -32,6 +32,8 @@
         "why": "private to the user"
       }
     ],
-    "warnings": []
+    "warnings": [
+      "could not find the file that exports your database client. Fix the import at the top of the config, or run init again with --db <path>"
+    ]
   }
 }

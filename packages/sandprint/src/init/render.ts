@@ -119,7 +119,7 @@ ${imports.join("\n")}
 
 export const sandprint = defineSandprint({
   db: ${adapter},
-  user: { link: ${linkExpr(analysis.users.ref, analysis.users.idColumn, analysis.users.source, options)} },
+  user: { link: ${linkExpr(analysis.users.ref, analysis.users.idColumn, analysis.users.source, options)}${analysis.users.clear ? `, clear: ${JSON.stringify(analysis.users.clear)}` : ""} },
 
   tables: {
 ${analysis.tables.map((t) => rule(t, options)).join("\n")}
