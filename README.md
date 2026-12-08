@@ -225,18 +225,42 @@ If a service like Stripe is down, the erase still finishes and its job is marked
 
 ### With better-auth
 
-```ts
-import { sandprintBeforeDelete } from "sandprint/better-auth";
+Add the plugin to your auth config:
 
-user: {
-  deleteUser: {
-    enabled: true,
-    beforeDelete: sandprintBeforeDelete(sandprint),
-  },
-},
+```ts
+import { betterAuth } from "better-auth";
+import { sandprint as sandprintPlugin } from "sandprint/better-auth";
+import { sandprint } from "./sandprint.config";
+
+export const auth = betterAuth({
+  // ...
+  user: { deleteUser: { enabled: true } },
+  plugins: [sandprintPlugin(sandprint)],
+});
 ```
 
-When a user deletes their account through better-auth, Sandprint erases everything else first.
+Then create Sandprint's tables with better-auth's own tool, `npx auth migrate`, or `npx auth generate` for Drizzle and Prisma. If you use Drizzle, `export * from "sandprint/drizzle/pg"` in your schema works too.
+
+What you get:
+
+- When a user deletes their account, or an admin removes a user, Sandprint erases everything first. The response includes `sandprint.receiptId`.
+- If a shared row needs a decision, the delete stops with a 409 error and nothing is changed.
+- `POST /api/auth/sandprint/export` returns the signed-in user's data as a JSON file.
+- `GET /api/auth/sandprint/status?id=<receipt id>` shows where each outside service stands. It works after the account is gone, and holds no personal data.
+
+In the browser, add the client plugin:
+
+```ts
+import { createAuthClient } from "better-auth/client";
+import { sandprintClient } from "sandprint/better-auth/client";
+
+const authClient = createAuthClient({ plugins: [sandprintClient()] });
+
+const { data } = await authClient.sandprint.export();
+const status = await authClient.sandprint.status({ query: { id: receiptId } });
+```
+
+Your config still needs rules for better-auth's tables, like `session` and `account`. `npx sandprint init` writes them for you.
 
 ## Stay correct over time
 

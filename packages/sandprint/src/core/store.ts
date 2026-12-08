@@ -45,7 +45,8 @@ create table ${exists} ${STORE_TABLES.jobs} (
 create index ${exists} sandprint_jobs_receipt on ${STORE_TABLES.jobs} (receipt_id);
 
 create table ${exists} ${STORE_TABLES.erased} (
-  user_hash ${id} primary key,
+  id ${id} primary key,
+  user_hash ${id} not null,
   erased_at varchar(40) not null
 );
 `.replace(/create index if not exists (\w+) on (\w+) \((\w+)\);/g, (line, name, table, column) =>
@@ -146,7 +147,7 @@ export function sqlStore(run: RunSql): Store {
     markErased: (userHash, erasedAt) =>
       guard(async () => {
         await run(`delete from ${STORE_TABLES.erased} where user_hash = ?`, [userHash]);
-        await run(`insert into ${STORE_TABLES.erased} (user_hash, erased_at) values (?, ?)`, [userHash, erasedAt]);
+        await run(`insert into ${STORE_TABLES.erased} (id, user_hash, erased_at) values (?, ?, ?)`, [userHash, userHash, erasedAt]);
       }),
     listErased: (since) =>
       guard(async () => {
@@ -202,7 +203,8 @@ model SandprintJob {
 }
 
 model SandprintErased {
-  userHash String @id @map("user_hash")${id}
+  id       String @id${id}
+  userHash String @map("user_hash")${id}
   erasedAt String @map("erased_at")${short}
 
   @@map("sandprint_erased")

@@ -171,7 +171,7 @@ async function main(): Promise<number> {
         }
         const from = values.from ? (JSON.parse(readFileSync(values.from, "utf8")) as { userHash: string; erasedAt: string }[]) : undefined;
         const replayed = await sandprint.replay({ since: values.since, from, services: values.services });
-        console.log(replayed.length === 0 ? "No erased users found in the database." : `Erased ${replayed.length} restored ${replayed.length === 1 ? "user" : "users"} again.`);
+        console.log(replayed.length === 0 ? "None of the erased users are back in the database. Nothing to do." : `Erased ${replayed.length} restored ${replayed.length === 1 ? "user" : "users"} again.`);
         return 0;
       } finally {
         await db.close?.();

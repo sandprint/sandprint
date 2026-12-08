@@ -12,11 +12,18 @@ type Query = PromiseLike<unknown> & {
   set(values: Row): Query;
 };
 
-export interface DrizzleLike {
+interface DrizzleDb {
   select(fields?: Record<string, unknown>): Query;
   update(table: Table): Query;
   delete(table: Table): Query;
-  transaction<T>(fn: (tx: DrizzleLike) => Promise<T>): Promise<T>;
+  transaction<T>(fn: (tx: DrizzleDb) => Promise<T>): Promise<T>;
+}
+
+export interface DrizzleLike {
+  select(...args: any[]): any;
+  update(...args: any[]): any;
+  delete(...args: any[]): any;
+  transaction(fn: (tx: any) => Promise<any>, ...rest: any[]): Promise<any>;
 }
 
 export interface DrizzlePath {
@@ -121,7 +128,7 @@ function runner(db: unknown, dialect: Dialect): RunSql {
   };
 }
 
-function makeTx(db: DrizzleLike): DbTx<DrizzleLink> {
+function makeTx(db: DrizzleDb): DbTx<DrizzleLink> {
   const dialect = dialectOf(db);
 
   function condition(link: DrizzleLink, userId: string): SQL {
@@ -197,7 +204,8 @@ function missingKey(table: Table, key: string): never {
   throw new Error(`Sandprint: key "${key}" is not a column of "${getTableName(table)}"`);
 }
 
-export function drizzleAdapter(db: DrizzleLike): DbAdapter<DrizzleLink> {
+export function drizzleAdapter(input: DrizzleLike): DbAdapter<DrizzleLink> {
+  const db = input as unknown as DrizzleDb;
   return {
     ...makeTx(db),
     transaction: (fn) => db.transaction((tx) => fn(makeTx(tx))),

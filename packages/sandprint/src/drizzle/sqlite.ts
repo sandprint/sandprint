@@ -1,34 +1,35 @@
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-export const sandprintReceipts = sqliteTable(
+export const sandprint_receipts = sqliteTable(
   "sandprint_receipts",
   {
     id: text("id").primaryKey(),
-    userHash: text("user_hash").notNull(),
-    createdAt: text("created_at").notNull(),
+    user_hash: text("user_hash").notNull(),
+    created_at: text("created_at").notNull(),
     receipt: text("receipt").notNull(),
   },
-  (t) => [index("sandprint_receipts_user_hash").on(t.userHash)],
+  (t) => [index("sandprint_receipts_user_hash").on(t.user_hash)],
 );
 
-export const sandprintJobs = sqliteTable(
+export const sandprint_jobs = sqliteTable(
   "sandprint_jobs",
   {
     id: text("id").primaryKey(),
-    receiptId: text("receipt_id").notNull(),
+    receipt_id: text("receipt_id").notNull(),
     target: text("target").notNull(),
     kind: text("kind").notNull(),
     state: text("state").notNull(),
     attempts: integer("attempts").notNull(),
-    lastError: text("last_error"),
-    externalRef: text("external_ref"),
+    last_error: text("last_error"),
+    external_ref: text("external_ref"),
     data: text("data"),
-    updatedAt: text("updated_at").notNull(),
+    updated_at: text("updated_at").notNull(),
   },
-  (t) => [index("sandprint_jobs_receipt").on(t.receiptId)],
+  (t) => [index("sandprint_jobs_receipt").on(t.receipt_id)],
 );
 
-export const sandprintErased = sqliteTable("sandprint_erased", {
-  userHash: text("user_hash").primaryKey(),
-  erasedAt: text("erased_at").notNull(),
+export const sandprint_erased = sqliteTable("sandprint_erased", {
+  id: text("id").primaryKey(),
+  user_hash: text("user_hash").notNull(),
+  erased_at: text("erased_at").notNull(),
 });
