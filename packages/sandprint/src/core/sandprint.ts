@@ -21,7 +21,7 @@ import type {
   TableRule,
 } from "./types.js";
 
-export const VERSION = "0.0.6";
+export const VERSION = "0.0.7";
 
 export class UserNotFoundError extends Error {
   constructor(userId: string) {
