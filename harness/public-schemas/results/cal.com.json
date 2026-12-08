@@ -673,8 +673,7 @@
       "Personal data with no link to users, so Sandprint cannot erase it yet: VideoCallGuest (email, name); OrganizationSettings (orgAutoAcceptEmail); ResetPasswordRequest (email); PlatformOAuthClient (name); AuditActor (email, phone)",
       "WrongAssignmentReport: links to users in more than one column. Sandprint uses \"reportedById\". Check reviewedById",
       "updatedBy has no foreign key on Feature. Sandprint guessed it holds a users id. Confirm, or remove those rules",
-      "userId has no foreign key on SelectedSlots, BookingDenormalized, CalendarCache, avatars, SeatChangeLog. Sandprint guessed it holds a users id. Confirm, or remove those rules",
-      "users.movedToProfileId points to one Profile row per user. If that row belongs to the user, Sandprint cannot erase it yet. Delete it in your app, or keep it on purpose"
+      "userId has no foreign key on SelectedSlots, BookingDenormalized, CalendarCache, avatars, SeatChangeLog. Sandprint guessed it holds a users id. Confirm, or remove those rules"
     ]
   }
 }

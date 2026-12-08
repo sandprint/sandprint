@@ -163,6 +163,7 @@ export function analysisJson(result: InitResult) {
         link: t.linkColumn,
         linkKind: t.linkKind,
         ...(t.via ? { via: t.via.map((v) => `${v.dbName}.${v.column}`) } : {}),
+        ...(t.from ? { from: t.from } : {}),
         action: t.action,
         why: t.why,
         ...(t.fields ? { fields: t.fields } : {}),

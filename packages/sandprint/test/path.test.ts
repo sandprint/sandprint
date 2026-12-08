@@ -1,12 +1,13 @@
 import "reflect-metadata";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { pgTable, text } from "drizzle-orm/pg-core";
+import { foreignKey, pgTable, text } from "drizzle-orm/pg-core";
 import { Column, DataSource, Entity, JoinColumn, ManyToOne, PrimaryColumn } from "typeorm";
 import { describe, expect, it } from "vitest";
 import { defineSandprint } from "../src/index.js";
 import { generateSigningKeys } from "../src/core/receipt.js";
 import { drizzleAdapter, path } from "../src/drizzle/index.js";
+import { migrationSql } from "../src/core/store.js";
 import { link as tlink, path as tpath, typeormAdapter } from "../src/typeorm/index.js";
 
 const keys = generateSigningKeys();
@@ -17,6 +18,9 @@ const chats = pgTable("chats", { id: text("id").primaryKey(), userId: text("user
 const messages = pgTable("messages", { id: text("id").primaryKey(), chatId: text("chat_id").references(() => chats.id), body: text("body") });
 const votes = pgTable("votes", { id: text("id").primaryKey(), messageId: text("message_id").references(() => messages.id) });
 const orders = pgTable("orders", { code: text("code").primaryKey(), userId: text("user_id").references(() => users.id), phone: text("phone") });
+const streams = pgTable("streams", { id: text("id").primaryKey(), chatRef: text("chat_ref").notNull() }, (t) => [
+  foreignKey({ columns: [t.chatRef], foreignColumns: [chats.id] }),
+]);
 const orderLines = pgTable("order_lines", { id: text("id").primaryKey(), orderCode: text("order_code").references(() => orders.code), note: text("note") });
 
 async function drizzleDb() {
@@ -27,6 +31,7 @@ async function drizzleDb() {
     create table messages (id text primary key, chat_id text references chats(id), body text);
     create table votes (id text primary key, message_id text references messages(id));
     create table orders (code text primary key, user_id text references users(id), phone text);
+    create table streams (id text primary key, chat_ref text references chats(id));
     create table order_lines (id text primary key, order_code text references orders(code), note text);
     insert into users values ('u1'), ('u2');
     insert into chats values ('c1', 'u1'), ('c2', 'u2');
@@ -34,7 +39,9 @@ async function drizzleDb() {
     insert into votes values ('v1', 'm1'), ('v2', 'm3');
     insert into orders values ('o1', 'u1', '0911'), ('o2', 'u2', '0922');
     insert into order_lines values ('l1', 'o1', 'gift for Abebe'), ('l2', 'o2', 'keep');
+    insert into streams values ('st1', 'c1'), ('st2', 'c2');
   `);
+  await client.exec(migrationSql("postgres"));
   return { client, db: drizzle(client) };
 }
 
@@ -46,7 +53,8 @@ describe("paths with drizzle", () => {
       tables: {
         votes: { link: path(votes.messageId, messages.chatId, chats.userId), action: "delete" },
         messages: { link: path(messages.chatId, chats.userId), action: "delete", after: ["votes"] },
-        chats: { link: chats.userId, action: "delete", after: ["messages"] },
+        streams: { link: path(streams.chatRef, chats.userId), action: "delete" },
+        chats: { link: chats.userId, action: "delete", after: ["messages", "streams"] },
         orderLines: { link: path(orderLines.orderCode, orders.userId), action: "anonymize", fields: { note: null } },
         orders: { link: orders.userId, action: "keep", reason: "Tax law", strip: ["phone"], after: ["orderLines"] },
       },
@@ -69,6 +77,7 @@ describe("paths with drizzle", () => {
     const left = async (sql: string) => (await client.query<{ id: string }>(sql)).rows.map((r) => r.id);
     expect(await left("select id from messages")).toEqual(["m3"]);
     expect(await left("select id from votes")).toEqual(["v2"]);
+    expect(await left("select id from streams")).toEqual(["st2"]);
     expect((await client.query("select id, note from order_lines order by id")).rows).toEqual([
       { id: "l1", note: null },
       { id: "l2", note: "keep" },
@@ -108,6 +117,7 @@ describe("paths with typeorm", () => {
   it("erases rows reached through relations and plain columns", async () => {
     const ds = new DataSource({ type: "sqljs", entities: [TUser, TChat, TMessage, TVote], synchronize: true, logging: false });
     await ds.initialize();
+    for (const statement of migrationSql("sqlite").split(";").filter((x) => x.trim())) await ds.query(statement);
     const u1 = { id: "u1" } as TUser;
     await ds.getRepository(TUser).save([{ id: "u1" }, { id: "u2" }]);
     await ds.getRepository(TChat).save([{ id: "c1", user: u1 }, { id: "c2", user: { id: "u2" } as TUser }]);

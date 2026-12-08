@@ -117,6 +117,7 @@ export function prismaModel(models: PrismaModel[]): ModelTable[] {
       const scalar = model.fields.find((f) => f.name === fields[0]);
       table.foreignKeys.push({
         columnKey: fields[0]!,
+        targetKey: list(args, "references")[0],
         relation: field.name,
         target: tables.get(field.type)!,
         onDelete: onDelete ? ON_DELETE[onDelete] : undefined,

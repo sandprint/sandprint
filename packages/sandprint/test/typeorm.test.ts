@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Column, DataSource, Entity, JoinColumn, ManyToOne, PrimaryColumn } from "typeorm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { defineSandprint, NeedsDecisionError } from "../src/index.js";
+import { migrationSql } from "../src/core/store.js";
 import { generateSigningKeys, verifyReceipt } from "../src/core/receipt.js";
 import { analyzeTypeOrm, renderConfig, runInit } from "../src/init/index.js";
 import { link, typeormAdapter } from "../src/typeorm/index.js";
@@ -105,9 +106,10 @@ describe("typeorm adapter", () => {
   let ds: DataSource;
   beforeEach(async () => {
     ds = await setup();
+    for (const statement of migrationSql("sqlite").split(";").filter((x) => x.trim())) await ds.query(statement);
   });
 
-  function build(workspace: "delete" | "needs_decision" = "delete") {
+  function build(workspace: "delete" | "needs_decision" | "transfer" = "delete") {
     return defineSandprint({
       db: typeormAdapter(ds),
       user: { link: link(AppUser, "id") },
@@ -116,7 +118,15 @@ describe("typeorm adapter", () => {
         posts: { link: link(Post, "author"), action: "delete" },
         comments: { link: link(Comment, "authorId"), action: "anonymize", fields: { body: "[deleted]" } },
         invoices: { link: link(Invoice, "user"), action: "keep", reason: "Tax law", strip: ["phone"] },
-        workspaces: { link: link(Workspace, "owner"), action: "transferOrDelete", resolve: async () => workspace },
+        workspaces: {
+          link: link(Workspace, "owner"),
+          action: "transferOrDelete",
+          resolve: async ({ row, db }) => {
+            expect(db).toHaveProperty("query");
+            expect(row).toHaveProperty("id");
+            return workspace === "transfer" ? { transferTo: "u2" } : workspace;
+          },
+        },
       },
       receipts: { privateKey: keys.privateKey, salt: "s" },
     });
@@ -138,6 +148,16 @@ describe("typeorm adapter", () => {
     expect(await ds.getRepository(Comment).findOneBy({ id: "c2" })).toMatchObject({ body: "ok" });
     expect(await ds.getRepository(Invoice).findOneBy({ id: "i1" })).toMatchObject({ phone: null, amount: 100 });
     expect(verifyReceipt(receipt, keys.publicKey)).toBe(true);
+  });
+
+  it("transfers a row to another user and saves the receipt once", async () => {
+    const sandprint = build("transfer");
+    const receipt = await sandprint.erase("u1");
+    const workspace = await ds.getRepository(Workspace).findOne({ where: { id: "w1" }, relations: { owner: true } });
+    expect(workspace?.owner?.id).toBe("u2");
+    expect(receipt.tables).toContainEqual({ table: "workspaces", action: "transferred", rows: 1 });
+    expect(await sandprint.erase("u1")).toEqual(receipt);
+    expect((await sandprint.status(receipt.id)).done).toBe(true);
   });
 
   it("rolls back on needs_decision", async () => {

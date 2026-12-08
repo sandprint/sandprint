@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
-import { CHECK_MODE } from "../core/sandprint.js";
+import { CHECK_MODE, type Sandprint } from "../core/sandprint.js";
 import type { SandprintConfig } from "../core/types.js";
 import { loadModule } from "../init/load.js";
 import type { Analysis, SchemaTable } from "../init/model.js";
@@ -29,7 +29,7 @@ const ACTIONS = new Set(["delete", "anonymize", "keep", "transferOrDelete"]);
 
 type AnyRule = { link?: unknown; action?: string; reason?: string; fields?: Record<string, unknown>; strip?: string[] };
 
-function findConfig(cwd: string, explicit?: string): string {
+export function findConfig(cwd: string, explicit?: string): string {
   if (explicit) {
     const file = resolve(cwd, explicit);
     if (!existsSync(file)) throw new Error(`Sandprint: config not found at ${file}`);
@@ -40,19 +40,23 @@ function findConfig(cwd: string, explicit?: string): string {
   return file;
 }
 
-async function loadConfig(cwd: string, file: string): Promise<SandprintConfig<unknown>> {
+export async function loadSandprint(cwd: string, file: string, check = false): Promise<Sandprint> {
   const flags = globalThis as Record<symbol, unknown>;
-  flags[CHECK_MODE] = true;
+  if (check) flags[CHECK_MODE] = true;
   try {
     const module = await loadModule(cwd, file);
     for (const value of [...Object.values(module), (module.default as Record<string, unknown> | undefined)?.default]) {
       const config = (value as { config?: SandprintConfig<unknown> } | undefined)?.config;
-      if (config && typeof config === "object" && "tables" in config && "user" in config) return config;
+      if (config && typeof config === "object" && "tables" in config && "user" in config) return value as Sandprint;
     }
   } finally {
-    delete flags[CHECK_MODE];
+    if (check) delete flags[CHECK_MODE];
   }
   throw new Error(`Sandprint: ${relative(cwd, file)} does not export the result of defineSandprint()`);
+}
+
+async function loadConfig(cwd: string, file: string): Promise<SandprintConfig<unknown>> {
+  return (await loadSandprint(cwd, file, true)).config;
 }
 
 function firstStep(link: unknown): unknown {

@@ -27,7 +27,19 @@ Commands
     --config <path>               Default: sandprint.config.ts
     --orm, --schema, --data-source, --users
                                   Same as init. Default: found like init, users from your config
-  replay --since <date>           Re-erase users after a backup restore (coming in v0.1)
+  migrate                         Print the SQL for Sandprint's tables (receipts, jobs, erased list)
+    --dialect <postgres|mysql|sqlite>
+                                  Default: postgres
+    --prisma                      Print Prisma models instead, to paste into schema.prisma
+  status <receipt id>             Show a receipt and the state of its service jobs
+  resume                          Finish service jobs that are pending or failed
+  erased [--since <date>]         Print the list of erased users (hashed ids) as JSON. Save it with your backups
+  replay                          Erase again users who come back after a backup restore
+    --from <erased.json>          The list saved by "sandprint erased". Default: the list in your database
+    --since <date>                Only users erased on or after this date, usually the backup date
+    --services                    Also call outside services again
+  status, resume, erased and replay load your config, so the signing key must be in the environment.
+    --config <path>               Default: sandprint.config.ts
 `;
 
 async function main(): Promise<number> {
@@ -43,6 +55,10 @@ async function main(): Promise<number> {
       db: { type: "string" },
       "db-export": { type: "string" },
       out: { type: "string" },
+      dialect: { type: "string" },
+      prisma: { type: "boolean" },
+      from: { type: "string" },
+      services: { type: "boolean" },
       config: { type: "string" },
       print: { type: "boolean" },
       json: { type: "boolean" },
@@ -116,9 +132,50 @@ async function main(): Promise<number> {
       console.log(`\n${result.issues.length} ${result.issues.length === 1 ? "issue" : "issues"} found.`);
       return 1;
     }
+    case "migrate": {
+      const { migrationSql, prismaModels } = await import("../core/store.js");
+      const dialect = values.dialect ?? "postgres";
+      if (dialect !== "postgres" && dialect !== "mysql" && dialect !== "sqlite") {
+        console.error("Usage: sandprint migrate --dialect <postgres|mysql|sqlite>");
+        return 1;
+      }
+      console.log(values.prisma ? prismaModels(dialect === "postgres" ? "postgresql" : dialect) : migrationSql(dialect));
+      return 0;
+    }
+    case "status":
+    case "resume":
+    case "erased":
     case "replay": {
-      console.error(`"sandprint ${command}" is not ready yet. It ships in v0.1.`);
-      return 1;
+      const { findConfig, loadSandprint } = await import("../check/index.js");
+      const cwd = process.cwd();
+      const sandprint = await loadSandprint(cwd, findConfig(cwd, values.config));
+      const db = sandprint.config.db;
+      await db.connect?.();
+      try {
+        if (command === "status") {
+          if (!arg) {
+            console.error("Usage: sandprint status <receipt id>");
+            return 1;
+          }
+          console.log(JSON.stringify(await sandprint.status(arg), null, 2));
+          return 0;
+        }
+        if (command === "resume") {
+          const done = await sandprint.resume();
+          console.log(done.length === 0 ? "No open jobs." : done.map((s) => `${s.receipt.id}: ${s.done ? "done" : "still open"}`).join("\n"));
+          return done.every((s) => s.done) ? 0 : 1;
+        }
+        if (command === "erased") {
+          console.log(JSON.stringify(await sandprint.erased(values.since), null, 2));
+          return 0;
+        }
+        const from = values.from ? (JSON.parse(readFileSync(values.from, "utf8")) as { userHash: string; erasedAt: string }[]) : undefined;
+        const replayed = await sandprint.replay({ since: values.since, from, services: values.services });
+        console.log(replayed.length === 0 ? "No erased users found in the database." : `Erased ${replayed.length} restored ${replayed.length === 1 ? "user" : "users"} again.`);
+        return 0;
+      } finally {
+        await db.close?.();
+      }
     }
     default: {
       console.error(`Unknown command "${command}".\n\n${HELP}`);
@@ -130,6 +187,7 @@ async function main(): Promise<number> {
 main().then(
   (code) => {
     process.exitCode = code;
+    if (["status", "resume", "erased", "replay"].includes(process.argv[2] ?? "")) setTimeout(() => process.exit(code), 100).unref();
   },
   (error: unknown) => {
     console.error(error instanceof Error ? error.message : String(error));

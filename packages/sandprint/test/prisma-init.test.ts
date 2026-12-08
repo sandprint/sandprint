@@ -99,6 +99,7 @@ describe("prisma schema reader", () => {
     expect(rule("Vote")).toMatchObject({ action: "delete", linkKind: "path" });
     expect(rule("Bill")).toMatchObject({ action: "keep", strip: ["phone"] });
     expect(analysis.warnings.join("\n")).not.toMatch(/customerId|wantsEmail/);
+    expect(rule("Photo")).toMatchObject({ linkKind: "owned", linkColumn: "id", from: "photoId" });
 
     const config = renderConfig(analysis, { orm: "prisma", dbImport: "./lib/db" });
     expect(config).toContain('import { prismaAdapter, link } from "sandprint/prisma";');
@@ -119,10 +120,35 @@ describe("prisma schema reader", () => {
         Message: { link: link("Message", "chat.personId"), action: "delete" },
         Vote: { link: link("Vote", "message.chat.personId"), action: "delete" },
         Bill: { link: link("Bill", "personId"), action: "keep", reason: "Tax law", strip: ["phone"] },
+        Photo: { link: link("Photo", "id"), from: "photoId", action: "delete" },
       } as never,
       receipts: { privateKey: "", salt: "" },
     };
     expect(compare(config, analysis)).toEqual([]);
+  });
+});
+
+describe("prisma adapter ids", () => {
+  it("passes number ids to Int fields, also through relations", async () => {
+    const { prismaAdapter, link: plink } = await import("../src/prisma/index.js");
+    const calls: unknown[] = [];
+    const delegate = { count: async (args: unknown) => (calls.push(args), 0) };
+    const client = {
+      vote: delegate,
+      session: delegate,
+      _runtimeDataModel: {
+        models: {
+          Vote: { fields: [{ name: "message", kind: "object", type: "Message" }] },
+          Message: { fields: [{ name: "authorId", kind: "scalar", type: "Int" }] },
+          Session: { fields: [{ name: "userId", kind: "scalar", type: "String" }] },
+        },
+      },
+      $transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(client),
+    };
+    const db = prismaAdapter(client);
+    await db.count(plink("Vote", "message.authorId"), "42");
+    await db.count(plink("Session", "userId"), "42");
+    expect(calls).toEqual([{ where: { message: { authorId: 42 } } }, { where: { userId: "42" } }]);
   });
 });
 

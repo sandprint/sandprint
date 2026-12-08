@@ -170,6 +170,14 @@
         "why": "private to the user"
       },
       {
+        "table": "files",
+        "link": "id",
+        "linkKind": "owned",
+        "from": "avatar",
+        "action": "delete",
+        "why": "the user's own row: users.avatar points to one per user. Deleted after the user row"
+      },
+      {
         "table": "folder_apps",
         "link": "app",
         "linkKind": "path",
@@ -394,9 +402,9 @@
       "comments: links to users in more than one column. Sandprint uses \"user\". Check organization",
       "createdBy has no foreign key on organization_git_sync_branches, internal_table_migrations. Sandprint guessed it holds a users id. Confirm, or remove those rules",
       "dist/ormconfig.js exports DataSource options (ormconfig), not a DataSource. The config needs a DataSource: create one from these options and pass it with --db and --db-export",
+      "files rows are deleted, but rows with no rule still point to them (plugins.indexFile, plugins.operationsFile, plugins.iconFile, plugins.manifestFile). Add rules for them, or use ON DELETE CASCADE or SET NULL on those foreign keys, or deletion can fail",
       "the data source import points to built code (dist/ormconfig.js). Change it to your source file, or pass --db ./src/.../data-source.ts",
-      "userId has no foreign key on organization_ai_credit_history, selfhost_customers_ai_credit_history, notification_recipients, datasource_user_token_data, ai_attachments. Sandprint guessed it holds a users id. Confirm, or remove those rules",
-      "users.avatar points to one files row per user. If that row belongs to the user, Sandprint cannot erase it yet. Delete it in your app, or keep it on purpose"
+      "userId has no foreign key on organization_ai_credit_history, selfhost_customers_ai_credit_history, notification_recipients, datasource_user_token_data, ai_attachments. Sandprint guessed it holds a users id. Confirm, or remove those rules"
     ]
   }
 }

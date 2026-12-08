@@ -60,8 +60,10 @@ export function typeormModel(metadatas: EntityMetadata[]): ModelTable[] {
       if (!target || !column) continue;
       const key = propertyOf(column, meta);
       if (owners.get(table) !== meta && (!table.columns.some((c) => c.key === key) || table.foreignKeys.some((f) => f.columnKey === key))) continue;
+      const referencedColumn = column.referencedColumn;
       table.foreignKeys.push({
         columnKey: key,
+        targetKey: referencedColumn ? propertyOf(referencedColumn, referencedColumn.entityMetadata) : undefined,
         target,
         onDelete: fk.onDelete ? (fk.onDelete.toLowerCase() as OnDelete) : undefined,
         unique: Boolean(column.relationMetadata?.isOneToOne) || meta.uniques.some((u) => u.columns.length === 1 && u.columns[0] === column),

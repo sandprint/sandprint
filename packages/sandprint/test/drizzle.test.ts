@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { defineConnector, defineSandprint, NeedsDecisionError, UserNotFoundError } from "../src/index.js";
 import { generateSigningKeys, verifyReceipt } from "../src/core/receipt.js";
 import { drizzleAdapter } from "../src/drizzle/index.js";
+import { migrationSql } from "../src/core/store.js";
 import type { StorageTarget } from "../src/core/types.js";
 
 const users = pgTable("users", { id: text("id").primaryKey(), email: text("email"), stripeId: text("stripe_id") });
@@ -36,14 +37,16 @@ async function setup() {
     insert into files values ('f1', 'u1', 'uploads/u1/a.png'), ('f2', 'u1', 'uploads/u1/b.png');
     insert into workspaces values ('w1', 'u1');
   `);
+  await client.exec(migrationSql("postgres"));
   return drizzle(client);
 }
 
 function fakeStorage(seen: string[][]): StorageTarget {
   return {
     name: "s3:uploads",
-    async erase(rows) {
-      seen.push(rows.map((r) => String(r.path)));
+    keys: (rows) => rows.map((r) => String(r.path)),
+    async erase(keys) {
+      seen.push(keys);
       return { state: "confirmed" };
     },
   };
@@ -55,7 +58,7 @@ describe("sandprint with drizzle", () => {
     db = await setup();
   });
 
-  function build(options: { workspace?: "transferred" | "delete" | "needs_decision"; erased?: string[]; storage?: string[][] } = {}) {
+  function build(options: { workspace?: "transfer" | "delete" | "needs_decision"; erased?: string[]; storage?: string[][] } = {}) {
     return defineSandprint({
       db: drizzleAdapter(db as never),
       user: { link: users.id },
@@ -65,7 +68,11 @@ describe("sandprint with drizzle", () => {
         comments: { link: comments.authorId, action: "anonymize", fields: { body: "[deleted]", authorName: "Deleted user" } },
         invoices: { link: invoices.userId, action: "keep", reason: "Tax law, 7 years", strip: ["phone"] },
         files: { link: files.ownerId, action: "delete", storage: fakeStorage(options.storage ?? []) },
-        workspaces: { link: workspaces.ownerId, action: "transferOrDelete", resolve: async () => options.workspace ?? "delete" },
+        workspaces: {
+          link: workspaces.ownerId,
+          action: "transferOrDelete",
+          resolve: async () => (options.workspace === "transfer" ? { transferTo: "u2" } : (options.workspace ?? "delete")),
+        },
       },
       services: [
         defineConnector({

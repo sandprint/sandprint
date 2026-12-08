@@ -34,7 +34,7 @@ function ruleLink(table: AnalyzedTable, options: RenderOptions): string {
 }
 
 function rule(table: AnalyzedTable, options: RenderOptions): string {
-  const lines = [`link: ${ruleLink(table, options)}`, `action: "${table.action}"`];
+  const lines = [`link: ${ruleLink(table, options)}`, ...(table.from ? [`from: ${JSON.stringify(table.from)}`] : []), `action: "${table.action}"`];
   if (table.after.length > 0) lines.push(`after: [${table.after.map((a) => JSON.stringify(a)).join(", ")}]`);
   if (table.action === "anonymize" && table.fields) {
     lines.push(`fields: { ${Object.entries(table.fields).map(([k, v]) => `${key(k)}: ${value(v)}`).join(", ")} }`);

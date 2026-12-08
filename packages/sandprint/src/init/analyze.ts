@@ -13,6 +13,7 @@ export interface SchemaSource {
 
 interface Reference {
   columns: Column[];
+  foreignColumns?: Column[];
   foreignTable: Table;
   onDelete?: OnDelete;
 }
@@ -56,9 +57,11 @@ export function drizzleModel(sources: SchemaSource[]): ModelTable[] {
     for (const ref of referencesOf(entry.table)) {
       const target = found.find((f) => f.table === ref.foreignTable);
       const column = ref.columns[0];
-      const key = column ? Object.entries(entry.columns).find(([, c]) => c === column)?.[0] : undefined;
+      const key = column ? Object.entries(entry.columns).find(([, c]) => c === column || c.name === column.name)?.[0] : undefined;
       if (target && key && column) {
-        entry.model.foreignKeys.push({ columnKey: key, target: target.model, onDelete: ref.onDelete, unique: column.isUnique || (column.primary && ref.columns.length === 1) });
+        const foreign = ref.foreignColumns?.[0];
+        const targetKey = foreign ? Object.entries(target.columns).find(([, c]) => c === foreign || c.name === foreign.name)?.[0] : undefined;
+        entry.model.foreignKeys.push({ columnKey: key, targetKey, target: target.model, onDelete: ref.onDelete, unique: column.isUnique || (column.primary && ref.columns.length === 1) });
       }
     }
   }

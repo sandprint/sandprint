@@ -1,0 +1,9 @@
+insert into "User"(id,email,name,password) values ('aaaaaaaa-0000-0000-0000-000000000001','alice@example.com','Alice','x'),('bbbbbbbb-0000-0000-0000-000000000002','bob@example.com','Bob','y');
+insert into "Chat"(id,"createdAt",title,"userId",visibility) select ('a'||lpad(g::text,7,'0')||'-1111-0000-0000-000000000000')::uuid, now(), 'Alice chat '||g, 'aaaaaaaa-0000-0000-0000-000000000001', case when g=1 then 'public' else 'private' end from generate_series(1,3) g;
+insert into "Chat"(id,"createdAt",title,"userId") select ('b'||lpad(g::text,7,'0')||'-2222-0000-0000-000000000000')::uuid, now(), 'Bob chat '||g, 'bbbbbbbb-0000-0000-0000-000000000002' from generate_series(1,2) g;
+insert into "Message_v2"(id,"chatId",role,parts,attachments,"createdAt") select gen_random_uuid(), c.id, r, json_build_array(json_build_object('type','text','text', c.title||' message')), '[]', now() from "Chat" c, unnest(array['user','assistant']) r;
+insert into "Vote_v2"("chatId","messageId","isUpvoted") select m."chatId", m.id, true from "Message_v2" m where m.role='assistant';
+insert into "Document"(id,"createdAt",title,content,"userId") select ('d'||lpad(g::text,7,'0')||'-1111-0000-0000-000000000000')::uuid, now() - (v||' minutes')::interval, 'Alice doc', 'Notes by alice@example.com', 'aaaaaaaa-0000-0000-0000-000000000001' from generate_series(1,2) g, generate_series(1,2) v;
+insert into "Document"(id,"createdAt",title,content,"userId") select 'd0000009-2222-0000-0000-000000000000', now(), 'Bob doc', 'Bob notes', 'bbbbbbbb-0000-0000-0000-000000000002';
+insert into "Suggestion"(id,"documentId","documentCreatedAt","originalText","suggestedText","userId","createdAt") select gen_random_uuid(), d.id, d."createdAt", 'a', 'b', d."userId", now() from "Document" d;
+insert into "Stream"(id,"chatId","createdAt") select gen_random_uuid(), id, now() from "Chat";

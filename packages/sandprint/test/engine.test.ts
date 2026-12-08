@@ -1,0 +1,202 @@
+import { PGlite } from "@electric-sql/pglite";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { pgTable, text } from "drizzle-orm/pg-core";
+import { describe, expect, it } from "vitest";
+import { defineConnector, defineSandprint } from "../src/index.js";
+import { generateSigningKeys, verifyReceipt } from "../src/core/receipt.js";
+import { migrationSql, StoreMissingError } from "../src/core/store.js";
+import { drizzleAdapter } from "../src/drizzle/index.js";
+import type { StorageTarget } from "../src/core/types.js";
+
+const users = pgTable("users", { id: text("id").primaryKey(), email: text("email"), avatarId: text("avatar_id"), crmId: text("crm_id") });
+const sessions = pgTable("sessions", { id: text("id").primaryKey(), userId: text("user_id").references(() => users.id) });
+const avatars = pgTable("avatars", { id: text("id").primaryKey(), path: text("path") });
+const workspaces = pgTable("workspaces", { id: text("id").primaryKey(), ownerId: text("owner_id").references(() => users.id), name: text("name") });
+const members = pgTable("members", { workspaceId: text("workspace_id"), userId: text("user_id"), role: text("role") });
+
+const keys = generateSigningKeys();
+
+async function setup(withStore = true) {
+  const client = new PGlite();
+  await client.exec(`
+    create table avatars (id text primary key, path text);
+    create table users (id text primary key, email text, avatar_id text references avatars(id), crm_id text);
+    create table sessions (id text primary key, user_id text references users(id));
+    create table workspaces (id text primary key, owner_id text references users(id), name text);
+    create table members (workspace_id text, user_id text, role text);
+    insert into avatars values ('a1', 'avatars/abebe.png'), ('a2', 'avatars/sara.png');
+    insert into users values ('u1', 'abebe@example.com', 'a1', 'crm_1'), ('u2', 'sara@example.com', 'a2', null), ('u3', 'kebede@example.com', null, null);
+    insert into sessions values ('s1', 'u1'), ('s2', 'u2');
+    insert into workspaces values ('w1', 'u1', 'Team space'), ('w2', 'u1', 'Solo space'), ('w3', 'u1', 'Stuck space');
+    insert into members values ('w1', 'u1', 'admin'), ('w1', 'u2', 'admin'), ('w2', 'u1', 'admin'), ('w3', 'u1', 'admin'), ('w3', 'u3', 'member');
+  `);
+  if (withStore) await client.exec(migrationSql("postgres"));
+  return { client, db: drizzle(client) };
+}
+
+interface Options {
+  crm?: () => Promise<{ state: "confirmed" | "failed"; ref?: string }>;
+  storage?: string[][];
+  store?: boolean;
+  stuck?: "delete" | "needs_decision";
+}
+
+function build(db: unknown, options: Options = {}) {
+  const storage: StorageTarget = {
+    name: "s3:avatars",
+    keys: (rows) => rows.map((r) => String(r.path)),
+    async erase(found) {
+      options.storage?.push(found);
+      return { state: "confirmed" };
+    },
+  };
+  return defineSandprint({
+    db: drizzleAdapter(db as never),
+    user: { link: users.id },
+    tables: {
+      sessions: { link: sessions.userId, action: "delete" },
+      workspaces: {
+        link: workspaces.ownerId,
+        action: "transferOrDelete",
+        resolve: async ({ row, userId, db: tx }) => {
+          const rows = (await (tx as { execute(q: unknown): Promise<{ rows: { user_id: string; role: string }[] }> }).execute(
+            sqlMembers(String(row.id), userId),
+          )).rows;
+          const admin = rows.find((m) => m.role === "admin");
+          if (admin) return { transferTo: admin.user_id };
+          if (rows.length === 0) return "delete";
+          return options.stuck ?? "needs_decision";
+        },
+      },
+      avatars: { link: avatars.id, from: "avatarId", action: "delete", storage },
+    },
+    services: [
+      defineConnector({
+        name: "crm",
+        identify: (u) => (u.crmId as string | null) ?? null,
+        erase: async () => (options.crm ? options.crm() : { state: "confirmed", ref: "job_1" }),
+      }),
+    ],
+    receipts: { privateKey: keys.privateKey, salt: "engine", store: options.store },
+    retries: 1,
+  });
+}
+
+function sqlMembers(workspaceId: string, userId: string) {
+  return sql`select user_id, role from members where workspace_id = ${workspaceId} and user_id <> ${userId} order by user_id`;
+}
+
+describe("erase with saved receipts", () => {
+  it("transfers or deletes each owned row, removes rows the user points to, and saves the receipt", async () => {
+    const { client, db } = await setup();
+    const storage: string[][] = [];
+    const sandprint = build(db, { storage, stuck: "delete" });
+
+    const receipt = await sandprint.erase("u1");
+
+    expect((await client.query("select id, owner_id from workspaces order by id")).rows).toEqual([{ id: "w1", owner_id: "u2" }]);
+    expect((await client.query("select id from avatars order by id")).rows).toEqual([{ id: "a2" }]);
+    expect(storage).toEqual([["avatars/abebe.png"]]);
+    expect(receipt.tables).toEqual(
+      expect.arrayContaining([
+        { table: "workspaces", action: "transferred", rows: 1 },
+        { table: "workspaces", action: "delete", rows: 2 },
+        { table: "avatars", action: "delete", rows: 1 },
+      ]),
+    );
+    expect(receipt.services).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "crm", state: "confirmed", ref: "job_1" }),
+        expect.objectContaining({ name: "s3:avatars", state: "confirmed" }),
+      ]),
+    );
+    expect(verifyReceipt(receipt, keys.publicKey)).toBe(true);
+
+    const saved = (await client.query<{ receipt: string }>("select receipt from sandprint_receipts")).rows;
+    expect(saved).toHaveLength(1);
+    expect(JSON.parse(saved[0]!.receipt)).toEqual(receipt);
+    const stored = JSON.stringify((await client.query("select * from sandprint_receipts, sandprint_jobs, sandprint_erased")).rows);
+    expect(stored).not.toMatch(/abebe|crm_1|avatars\/abebe/);
+  });
+
+  it("returns the same receipt when erase runs twice", async () => {
+    const { db } = await setup();
+    const sandprint = build(db, { stuck: "delete" });
+    const first = await sandprint.erase("u1");
+    const second = await sandprint.erase("u1");
+    expect(second).toEqual(first);
+  });
+
+  it("rolls back everything, including the receipt, when a row needs a decision", async () => {
+    const { client, db } = await setup();
+    await expect(build(db).erase("u1")).rejects.toThrow(/needs a decision/);
+    expect((await client.query("select count(*)::int as n from users")).rows[0]).toEqual({ n: 3 });
+    expect((await client.query("select count(*)::int as n from sandprint_receipts")).rows[0]).toEqual({ n: 0 });
+  });
+
+  it("keeps failed service jobs, shows them in status, and finishes them with resume", async () => {
+    const { db } = await setup();
+    let crmUp = false;
+    const crm = async () => {
+      if (!crmUp) throw new Error("crm is down");
+      return { state: "confirmed" as const, ref: "job_2" };
+    };
+    const sandprint = build(db, { crm, stuck: "delete" });
+    const receipt = await sandprint.erase("u1");
+    expect(receipt.services.find((s) => s.name === "crm")?.state).toBe("failed");
+
+    const before = await sandprint.status(receipt.id);
+    expect(before.done).toBe(false);
+    expect(before.services.find((s) => s.name === "crm")).toMatchObject({ state: "failed", attempts: 1, lastError: "crm is down" });
+
+    crmUp = true;
+    const [after] = await sandprint.resume();
+    expect(after!.done).toBe(true);
+    expect(after!.receipt.services.find((s) => s.name === "crm")).toMatchObject({ state: "confirmed", ref: "job_2" });
+    expect(verifyReceipt(after!.receipt, keys.publicKey)).toBe(true);
+    expect(await sandprint.resume()).toEqual([]);
+  });
+
+  it("erases restored users again with replay", async () => {
+    const { client, db } = await setup();
+    const sandprint = build(db, { stuck: "delete" });
+    await sandprint.erase("u1");
+    const list = await sandprint.erased();
+    expect(list).toHaveLength(1);
+
+    await client.exec(`
+      insert into avatars values ('a1', 'avatars/abebe.png');
+      insert into users values ('u1', 'abebe@example.com', 'a1', 'crm_1');
+      insert into sessions values ('s1', 'u1');
+      delete from sandprint_erased;
+    `);
+
+    expect(await sandprint.replay()).toEqual([]);
+    const replayed = await sandprint.replay({ from: list });
+    expect(replayed).toHaveLength(1);
+    expect(replayed[0]!.userHash).toBe(list[0]!.userHash);
+    expect((await client.query("select id from users order by id")).rows).toEqual([{ id: "u2" }, { id: "u3" }]);
+    expect((await client.query("select id from avatars")).rows).toEqual([{ id: "a2" }]);
+  });
+
+  it("works without Sandprint's tables when the store is off, and explains when they are missing", async () => {
+    const off = await setup(false);
+    const receipt = await build(off.db, { store: false, stuck: "delete" }).erase("u1");
+    expect(receipt.verified).toBe(true);
+
+    const missing = await setup(false);
+    await expect(build(missing.db, { stuck: "delete" }).erase("u2")).rejects.toThrow(StoreMissingError);
+    expect((await missing.client.query("select count(*)::int as n from users")).rows[0]).toEqual({ n: 3 });
+  });
+
+  it("previews and exports rows the user points to", async () => {
+    const { db } = await setup();
+    const sandprint = build(db, { stuck: "delete" });
+    expect((await sandprint.preview("u1")).tables.find((t) => t.table === "avatars")?.rows).toBe(1);
+    const data = await sandprint.export("u1");
+    expect(data.tables.avatars).toEqual([{ id: "a1", path: "avatars/abebe.png" }]);
+    expect(data.services["s3:avatars"]).toEqual(["avatars/abebe.png"]);
+    expect((await sandprint.preview("u3")).tables.find((t) => t.table === "avatars")?.rows).toBe(0);
+  });
+});

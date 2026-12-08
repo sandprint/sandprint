@@ -20,8 +20,10 @@ export function s3(options: S3Options): StorageTarget {
 
   return {
     name: options.name ?? `s3:${options.bucket}`,
-    async erase(rows): Promise<ServiceResult> {
-      const keys = rows.map(options.key).filter((k): k is string => typeof k === "string" && k.length > 0);
+    keys(rows: Row[]) {
+      return rows.map(options.key).filter((k): k is string => typeof k === "string" && k.length > 0);
+    },
+    async erase(keys): Promise<ServiceResult> {
       if (keys.length === 0) return { state: "confirmed", note: "no files" };
       const { sdk, s3 } = await client();
 
@@ -47,9 +49,6 @@ export function s3(options: S3Options): StorageTarget {
       }
       if (failed.length > 0) throw new Error(`S3 failed to delete ${failed.length} objects: ${failed.slice(0, 5).join(", ")}`);
       return { state: "confirmed", note: `${objects.length} objects deleted` };
-    },
-    async export(rows) {
-      return rows.map(options.key).filter(Boolean);
     },
   };
 }

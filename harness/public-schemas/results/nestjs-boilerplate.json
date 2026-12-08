@@ -11,6 +11,14 @@
     },
     "tables": [
       {
+        "table": "file",
+        "link": "id",
+        "linkKind": "owned",
+        "from": "photo",
+        "action": "delete",
+        "why": "the user's own row: user.photo points to one per user. Deleted after the user row"
+      },
+      {
         "table": "session",
         "link": "user",
         "linkKind": "foreignKey",
@@ -19,8 +27,7 @@
       }
     ],
     "warnings": [
-      "the data source import points to built code (dist/database/data-source.js). Change it to your source file, or pass --db ./src/.../data-source.ts",
-      "user.photo points to one file row per user. If that row belongs to the user, Sandprint cannot erase it yet. Delete it in your app, or keep it on purpose"
+      "the data source import points to built code (dist/database/data-source.js). Change it to your source file, or pass --db ./src/.../data-source.ts"
     ]
   }
 }

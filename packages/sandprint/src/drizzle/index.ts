@@ -1,8 +1,11 @@
-import { count, eq, getTableColumns, inArray, is, Column, SQL, Table } from "drizzle-orm";
-import { getTableConfig as mysqlConfig, MySqlTable } from "drizzle-orm/mysql-core";
-import { getTableConfig as pgConfig, PgTable } from "drizzle-orm/pg-core";
+import { and, count, eq, getTableColumns, getTableName, inArray, is, sql, Column, SQL, Table } from "drizzle-orm";
+import { getTableConfig as mysqlConfig, MySqlDialect, MySqlTable } from "drizzle-orm/mysql-core";
+import { getTableConfig as pgConfig, PgDialect, PgTable } from "drizzle-orm/pg-core";
 import { getTableConfig as sqliteConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
+import { sqlStore, type Dialect, type RunSql } from "../core/store.js";
 import type { DbAdapter, DbTx, Row } from "../core/types.js";
+
+export { sandprintMySqlTables, sandprintPgTables, sandprintSqliteTables } from "./tables.js";
 
 type Query = PromiseLike<unknown> & {
   from(table: Table): Query;
@@ -21,7 +24,11 @@ export interface DrizzlePath {
   readonly sandprintPath: readonly Column[];
 }
 
-export type DrizzleLink = Column | DrizzlePath;
+export interface DrizzleKeyed {
+  readonly sandprintKeyed: { base: DrizzleLink; table: Table; match: [Column, unknown][] };
+}
+
+export type DrizzleLink = Column | DrizzlePath | DrizzleKeyed;
 
 export function path(...steps: Column[]): DrizzlePath {
   if (steps.length < 2) throw new Error("Sandprint: path() needs at least two columns, for example path(messages.chatId, chats.userId)");
@@ -30,6 +37,10 @@ export function path(...steps: Column[]): DrizzlePath {
 
 function isPath(link: DrizzleLink): link is DrizzlePath {
   return Array.isArray((link as DrizzlePath).sandprintPath);
+}
+
+function isKeyed(link: DrizzleLink): link is DrizzleKeyed {
+  return Boolean((link as DrizzleKeyed).sandprintKeyed);
 }
 
 function tableOfColumn(column: Column): Table {
@@ -41,24 +52,83 @@ function tableOfColumn(column: Column): Table {
 }
 
 function tableOf(link: DrizzleLink): Table {
+  if (isKeyed(link)) return link.sandprintKeyed.table;
   return tableOfColumn(isPath(link) ? link.sandprintPath[0]! : link);
 }
 
+function configOf(table: Table) {
+  return is(table, PgTable) ? pgConfig(table) : is(table, MySqlTable) ? mysqlConfig(table) : is(table, SQLiteTable) ? sqliteConfig(table) : null;
+}
+
 function foreignKeys(table: Table): { columns: Column[]; foreignColumns: Column[] }[] {
-  const config = is(table, PgTable) ? pgConfig(table) : is(table, MySqlTable) ? mysqlConfig(table) : is(table, SQLiteTable) ? sqliteConfig(table) : null;
+  const config = configOf(table);
   return config ? config.foreignKeys.map((fk) => fk.reference() as { columns: Column[]; foreignColumns: Column[] }) : [];
 }
 
+function primaryColumns(table: Table): Column[] {
+  const config = configOf(table);
+  const composite = config?.primaryKeys[0]?.columns;
+  const columns = Object.values(getTableColumns(table));
+  if (composite?.length) return composite.map((c) => columns.find((own) => own.name === c.name) ?? (c as Column));
+  return columns.filter((c) => c.primary);
+}
+
 function referenced(from: Column, to: Table): Column {
-  const fk = foreignKeys(tableOfColumn(from)).find((f) => f.columns.length === 1 && f.columns[0] === from && f.foreignColumns[0] && tableOfColumn(f.foreignColumns[0]) === to);
-  if (fk) return fk.foreignColumns[0]!;
-  const primary = Object.values(getTableColumns(to)).filter((c) => c.primary);
+  const fk = foreignKeys(tableOfColumn(from)).find(
+    (f) => f.columns[0] && (f.columns[0] === from || f.columns[0].name === from.name) && f.foreignColumns[0] && getTableName(tableOfColumn(f.foreignColumns[0])) === getTableName(to),
+  );
+  if (fk) {
+    const target = fk.foreignColumns[0]!;
+    return Object.values(getTableColumns(to)).find((c) => c.name === target.name) ?? target;
+  }
+  const primary = primaryColumns(to);
   if (primary.length === 1) return primary[0]!;
   throw new Error(`Sandprint: path step "${from.name}" must point to a table with one primary key, or have a foreign key`);
 }
 
+function keyOf(table: Table, column: Column): string {
+  const key = Object.entries(getTableColumns(table)).find(([, c]) => c === column || c.name === column.name)?.[0];
+  if (!key) throw new Error(`Sandprint: column "${column.name}" is not on table "${getTableName(table)}"`);
+  return key;
+}
+
+function dialectOf(db: unknown): Dialect {
+  const dialect = (db as { dialect?: unknown }).dialect;
+  if (is(dialect, PgDialect)) return "postgres";
+  if (is(dialect, MySqlDialect)) return "mysql";
+  return "sqlite";
+}
+
+function runner(db: unknown, dialect: Dialect): RunSql {
+  return async (text, params) => {
+    const parts = text.split("?");
+    let query: SQL = sql.raw(parts[0]!);
+    params.forEach((param, i) => {
+      query = sql`${query}${param}${sql.raw(parts[i + 1]!)}`;
+    });
+    const client = db as {
+      execute?: (q: SQL) => Promise<unknown>;
+      all?: (q: SQL) => unknown;
+      run?: (q: SQL) => unknown;
+    };
+    if (dialect === "sqlite") {
+      if (/^\s*select/i.test(text)) return (await client.all!(query)) as Row[];
+      await client.run!(query);
+      return [];
+    }
+    const result = await client.execute!(query);
+    if (Array.isArray(result)) return (Array.isArray(result[0]) ? result[0] : result) as Row[];
+    return ((result as { rows?: Row[] }).rows ?? []) as Row[];
+  };
+}
+
 function makeTx(db: DrizzleLike): DbTx<DrizzleLink> {
+  const dialect = dialectOf(db);
+
   function condition(link: DrizzleLink, userId: string): SQL {
+    if (isKeyed(link)) {
+      return and(...link.sandprintKeyed.match.map(([column, value]) => eq(column, value)))!;
+    }
     if (!isPath(link)) return eq(link, userId);
     const steps = link.sandprintPath;
     let inner: SQL = eq(steps[steps.length - 1]!, userId);
@@ -75,19 +145,29 @@ function makeTx(db: DrizzleLike): DbTx<DrizzleLink> {
     return Number(rows[0]?.value ?? 0);
   }
 
+  function directColumn(link: DrizzleLink): Column | null {
+    const base = isKeyed(link) ? link.sandprintKeyed.base : link;
+    return isPath(base) || isKeyed(base) ? null : base;
+  }
+
   return {
+    raw: db,
+    store: sqlStore(runner(db, dialect)),
     count: countRows,
     async select(link, userId) {
       return (await db.select().from(tableOf(link)).where(condition(link, userId))) as Row[];
     },
-    async update(link, userId, values, options) {
+    async update(link, userId, values, updateOptions) {
       const rows = await countRows(link, userId);
       if (rows === 0) return 0;
       const table = tableOf(link);
       const set = { ...values };
-      if (options?.unlink && !isPath(link)) {
-        const key = Object.entries(getTableColumns(table)).find(([, c]) => c === link)?.[0];
-        if (key) set[key] = null;
+      const column = directColumn(link);
+      if (updateOptions?.relink !== undefined) {
+        if (!column) throw new Error(`Sandprint: cannot transfer rows of "${getTableName(table)}" through a path. Link it with a direct column`);
+        set[keyOf(table, column)] = updateOptions.relink;
+      } else if (updateOptions?.unlink && column) {
+        set[keyOf(table, column)] = null;
       }
       if (Object.keys(set).length === 0) return rows;
       await db.update(table).set(set).where(condition(link, userId));
@@ -98,7 +178,24 @@ function makeTx(db: DrizzleLike): DbTx<DrizzleLink> {
       if (rows > 0) await db.delete(tableOf(link)).where(condition(link, userId));
       return rows;
     },
+    byKey(link, row, key) {
+      const table = tableOf(link);
+      const columns = getTableColumns(table);
+      const keyColumns = key?.length ? key.map((k) => columns[k] ?? missingKey(table, k)) : primaryColumns(table);
+      if (keyColumns.length === 0) throw new Error(`Sandprint: table "${getTableName(table)}" has no primary key. Pass key in its rule`);
+      return { sandprintKeyed: { base: link, table, match: keyColumns.map((c) => [c, row[keyOf(table, c)]] as [Column, unknown]) } };
+    },
+    async values(link) {
+      const column = directColumn(link);
+      if (!column) throw new Error("Sandprint: the user link must be a column");
+      const rows = (await db.select({ value: column }).from(tableOf(link))) as { value: unknown }[];
+      return rows.map((r) => r.value);
+    },
   };
+}
+
+function missingKey(table: Table, key: string): never {
+  throw new Error(`Sandprint: key "${key}" is not a column of "${getTableName(table)}"`);
 }
 
 export function drizzleAdapter(db: DrizzleLike): DbAdapter<DrizzleLink> {

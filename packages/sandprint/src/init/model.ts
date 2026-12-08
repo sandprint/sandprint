@@ -22,6 +22,7 @@ export type OnDelete = "cascade" | "set null" | "set default" | "restrict" | "no
 
 export interface ModelForeignKey {
   columnKey: string;
+  targetKey?: string;
   relation?: string;
   target: ModelTable;
   onDelete?: OnDelete;
@@ -34,7 +35,8 @@ export interface AnalyzedTable {
   ref: string;
   dbName: string;
   linkColumn: string;
-  linkKind: "foreignKey" | "name" | "path";
+  linkKind: "foreignKey" | "name" | "path" | "owned";
+  from?: string;
   via?: { source: number; ref: string; dbName: string; column: string; relation?: string }[];
   relation?: string;
   linkOnDelete?: OnDelete;
@@ -190,7 +192,8 @@ function group(map: Map<string, string[]>, key: string, value: string): void {
   map.set(key, list);
 }
 
-export function analyzeModel(tables: ModelTable[], options: AnalyzeOptions = {}): Analysis {
+export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = {}): Analysis {
+  const tables = allTables.filter((t) => !/^sandprint_(receipts|jobs|erased)$/.test(t.dbName));
   if (tables.length === 0) throw new Error("Sandprint: no tables found in your schema");
 
   const users = pickUsers(tables, options.usersTable);
@@ -233,13 +236,6 @@ export function analyzeModel(tables: ModelTable[], options: AnalyzeOptions = {})
     if (personal.length > 0) unlinkedPersonal.push({ table, columns: personal });
   }
 
-  for (const fk of users.foreignKeys) {
-    if (fk.unique && fk.target !== users) {
-      warnings.push(
-        `${users.dbName}.${fk.columnKey} points to one ${fk.target.dbName} row per user. If that row belongs to the user, Sandprint cannot erase it yet. Delete it in your app, or keep it on purpose`,
-      );
-    }
-  }
   for (const [column, names] of noForeignKey) {
     warnings.push(`${column} has no foreign key on ${names.join(", ")}. Sandprint guessed it holds a ${users.dbName} id. Confirm, or remove those rules`);
   }
@@ -258,12 +254,32 @@ export function analyzeModel(tables: ModelTable[], options: AnalyzeOptions = {})
       { source: table.source, key: keyOf(table), ref: table.ref, dbName: table.dbName, linkColumn: linkKey, linkKind, linkOnDelete: onDelete, relation, after: [], ...suggest(table, linkKey, { users, onDelete, billingParent: billingParents.has(table) && BILLING_PARENT.test(tableWords(table).join(" ")) }) },
     ]),
   );
+  for (const fk of users.foreignKeys) {
+    if (!fk.unique || fk.target === users || result.has(fk.target)) continue;
+    if (!fk.targetKey) {
+      warnings.push(`${users.dbName}.${fk.columnKey} points to one ${fk.target.dbName} row per user, but Sandprint could not tell which column it points to. Add a rule with from: "${fk.columnKey}"`);
+      continue;
+    }
+    result.set(fk.target, {
+      source: fk.target.source,
+      key: keyOf(fk.target),
+      ref: fk.target.ref,
+      dbName: fk.target.dbName,
+      linkColumn: fk.targetKey,
+      linkKind: "owned",
+      from: fk.columnKey,
+      after: [],
+      action: "delete",
+      why: `the user's own row: ${users.dbName}.${fk.columnKey} points to one per user. Deleted after the user row`,
+    });
+  }
+
   const removesRows = (t: AnalyzedTable) => t.action === "delete" || t.action === "transferOrDelete" || t.action === "decide";
   const blockers = new Map<string, string[]>();
   const handledByDb = (fk: ModelForeignKey) => fk.onDelete === "cascade" || fk.onDelete === "set null";
   const followable = (t: AnalyzedTable) => t.action !== "transferOrDelete";
 
-  let frontier = new Set(result.keys());
+  let frontier = new Set([...result.keys()].filter((t) => result.get(t)!.linkKind !== "owned"));
   for (let depth = 0; depth < MAX_PATH && frontier.size > 0; depth++) {
     const next = new Set<ModelTable>();
     for (const table of tables) {

@@ -1,19 +1,27 @@
 import { orderTables } from "./graph.js";
 import { hashUserId, newReceiptId, signReceipt } from "./receipt.js";
+import { noStore } from "./store.js";
 import type {
   Connector,
   ConnectorContext,
+  DbTx,
   EraseOptions,
   ExportResult,
+  JobState,
   Plan,
   Receipt,
   ReceiptPayload,
+  ReceiptStatus,
   Row,
   SandprintConfig,
   ServiceResult,
+  StorageTarget,
+  Store,
+  StoredJob,
+  TableRule,
 } from "./types.js";
 
-export const VERSION = "0.0.5";
+export const VERSION = "0.0.6";
 
 export class UserNotFoundError extends Error {
   constructor(userId: string) {
@@ -23,37 +31,59 @@ export class UserNotFoundError extends Error {
 }
 
 export class NeedsDecisionError extends Error {
-  constructor(public readonly table: string) {
-    super(`Sandprint: table "${table}" needs a decision. Other members exist but none can take over. Nothing was changed.`);
+  constructor(
+    public readonly table: string,
+    public readonly row?: Row,
+  ) {
+    super(`Sandprint: a row in table "${table}" needs a decision. Other members exist but none can take over. Nothing was changed.`);
     this.name = "NeedsDecisionError";
   }
 }
 
 export class VerificationError extends Error {
   constructor(public readonly leftovers: { table: string; rows: number }[]) {
-    super(`Sandprint: rows still linked to the user after erase: ${leftovers.map((l) => `${l.table} (${l.rows})`).join(", ")}`);
+    super(`Sandprint: rows still linked to the user after erase: ${leftovers.map((l) => `${l.table} (${l.rows})`).join(", ")}. Nothing was changed.`);
     this.name = "VerificationError";
   }
 }
 
-export interface Sandprint {
-  readonly config: SandprintConfig<unknown>;
-  preview(userId: string): Promise<Plan>;
-  erase(userId: string, options?: EraseOptions): Promise<Receipt>;
-  export(userId: string): Promise<ExportResult>;
+export class ReceiptNotFoundError extends Error {
+  constructor(id: string) {
+    super(`Sandprint: no receipt with id "${id}"`);
+    this.name = "ReceiptNotFoundError";
+  }
 }
 
-async function withRetries(attempts: number, run: () => Promise<ServiceResult>): Promise<ServiceResult> {
+export interface ReplayResult {
+  userHash: string;
+  tables: ReceiptPayload["tables"];
+}
+
+export interface Sandprint {
+  readonly config: SandprintConfig<unknown>;
+  preview(userId: string | number): Promise<Plan>;
+  erase(userId: string | number, options?: EraseOptions): Promise<Receipt>;
+  export(userId: string | number): Promise<ExportResult>;
+  status(receiptId: string): Promise<ReceiptStatus>;
+  resume(): Promise<ReceiptStatus[]>;
+  erased(since?: string): Promise<{ userHash: string; erasedAt: string }[]>;
+  replay(options?: { since?: string; from?: { userHash: string; erasedAt: string }[]; services?: boolean }): Promise<ReplayResult[]>;
+}
+
+const OPEN_STATES: JobState[] = ["pending", "failed"];
+
+async function withRetries(attempts: number, run: () => Promise<ServiceResult>): Promise<{ result: ServiceResult; tries: number; error: string | null }> {
   let lastError: unknown;
   for (let i = 0; i < attempts; i++) {
     try {
-      return await run();
+      return { result: await run(), tries: i + 1, error: null };
     } catch (error) {
       lastError = error;
       if (i < attempts - 1) await new Promise((r) => setTimeout(r, 2 ** i * 200));
     }
   }
-  return { state: "failed", note: lastError instanceof Error ? lastError.message : String(lastError) };
+  const message = lastError instanceof Error ? lastError.message : String(lastError);
+  return { result: { state: "failed", note: message }, tries: attempts, error: message };
 }
 
 function summarize(plan: Omit<Plan, "summary">): string {
@@ -77,7 +107,7 @@ const ACTIONS = new Set(["delete", "anonymize", "keep", "transferOrDelete"]);
 function validate<L>(config: SandprintConfig<L>): void {
   if (!config.receipts?.privateKey) throw new ConfigError("receipts.privateKey is missing. Create one with `npx sandprint keygen`");
   if (!config.receipts?.salt) throw new ConfigError("receipts.salt is missing");
-  for (const [name, rule] of Object.entries(config.tables) as [string, { action: string; reason?: string; fields?: object; resolve?: unknown; link?: unknown }][]) {
+  for (const [name, rule] of Object.entries(config.tables) as [string, { action: string; reason?: string; fields?: object; resolve?: unknown; link?: unknown; from?: unknown }][]) {
     if (!ACTIONS.has(rule.action)) {
       throw new ConfigError(`table "${name}" has action "${rule.action}". Choose delete, anonymize, keep or transferOrDelete`);
     }
@@ -89,31 +119,56 @@ function validate<L>(config: SandprintConfig<L>): void {
     if (rule.action === "transferOrDelete" && typeof rule.resolve !== "function") {
       throw new ConfigError(`table "${name}" needs a resolve() function`);
     }
+    if (rule.from !== undefined && (typeof rule.from !== "string" || rule.action === "transferOrDelete")) {
+      throw new ConfigError(`table "${name}" has from, which must name a field of the user row and cannot be used with transferOrDelete`);
+    }
   }
 }
 
 export const CHECK_MODE = Symbol.for("sandprint.check");
+
+interface Job {
+  stored: StoredJob;
+  run: () => Promise<ServiceResult>;
+}
 
 export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
   if (!(globalThis as Record<symbol, unknown>)[CHECK_MODE]) validate(config);
   const { db, tables, user } = config;
   const services: Connector[] = config.services ?? [];
   const order = orderTables(tables);
+  const before = order.filter((t) => tables[t]!.from === undefined);
+  const owned = order.filter((t) => tables[t]!.from !== undefined);
   const retries = config.retries ?? 3;
   const ctx: ConnectorContext = { fetch: config.fetch ?? globalThis.fetch };
+  const useStore = config.receipts?.store !== false;
+  const storeOf = (tx: DbTx<L>): Store => (useStore ? tx.store : noStore);
+  const storages = new Map<string, StorageTarget>();
+  for (const rule of Object.values(tables) as TableRule<L>[]) {
+    if (rule.action === "delete" && rule.storage) storages.set(rule.storage.name, rule.storage);
+  }
 
-  async function loadUser(userId: string): Promise<Row> {
-    const [row] = await db.select(user.link, userId);
+  async function loadUser(tx: DbTx<L>, userId: string): Promise<Row> {
+    const [row] = await tx.select(user.link, userId);
     if (!row) throw new UserNotFoundError(userId);
     return row;
   }
 
-  async function preview(userId: string): Promise<Plan> {
-    const userRow = await loadUser(userId);
+  function target(table: string, userId: string, userRow: Row): string | null {
+    const from = tables[table]!.from;
+    if (from === undefined) return userId;
+    const value = userRow[from];
+    return value === null || value === undefined ? null : String(value);
+  }
+
+  async function preview(id: string | number): Promise<Plan> {
+    const userId = String(id);
+    const userRow = await loadUser(db, userId);
     const planTables = [];
-    for (const table of order) {
+    for (const table of [...before, ...owned]) {
       const rule = tables[table]!;
-      planTables.push({ table, action: rule.action, rows: await db.count(rule.link, userId) });
+      const value = target(table, userId, userRow);
+      planTables.push({ table, action: rule.action, rows: value === null ? 0 : await db.count(rule.link, value) });
     }
     planTables.push({ table: "user", action: "delete" as const, rows: 1 });
     const planServices = services.map((s) => ({ name: s.name, id: s.identify(userRow) ?? null }));
@@ -121,104 +176,260 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     return { ...plan, summary: summarize(plan) };
   }
 
-  async function erase(userId: string, options: EraseOptions = {}): Promise<Receipt> {
-    const userRow = await loadUser(userId);
-    const serviceIds = services.map((s) => ({ connector: s, id: s.identify(userRow) ?? null }));
-    const storageRows: { name: string; rows: Row[]; erase: (rows: Row[]) => Promise<ServiceResult> }[] = [];
-
-    const tableResults = await db.transaction(async (tx) => {
-      const results: ReceiptPayload["tables"] = [];
-      for (const table of order) {
-        const rule = tables[table]!;
-        switch (rule.action) {
-          case "delete": {
-            if (rule.storage) {
-              const rows = await tx.select(rule.link, userId);
-              const storage = rule.storage;
-              storageRows.push({ name: storage.name, rows, erase: (r) => storage.erase(r) });
-            }
-            results.push({ table, action: "delete", rows: await tx.delete(rule.link, userId) });
-            break;
-          }
-          case "anonymize": {
-            results.push({ table, action: "anonymize", rows: await tx.update(rule.link, userId, rule.fields, { unlink: !rule.keepLink }) });
-            break;
-          }
-          case "keep": {
-            const strip = rule.strip ?? [];
-            const rows = strip.length > 0 || !rule.keepLink
-              ? await tx.update(rule.link, userId, Object.fromEntries(strip.map((f) => [f, null])), { unlink: !rule.keepLink })
-              : await tx.count(rule.link, userId);
-            results.push({ table, action: "keep", rows, reason: rule.reason, stripped: strip.length > 0 ? strip : undefined });
-            break;
-          }
-          case "transferOrDelete": {
-            const outcome = await rule.resolve({ userId, tx });
-            if (outcome === "needs_decision") throw new NeedsDecisionError(table);
-            if (outcome === "transferred") {
-              results.push({ table, action: "transferred", rows: 1 });
-            } else {
-              results.push({ table, action: "delete", rows: await tx.delete(rule.link, userId) });
-            }
-            break;
+  async function applyRule(tx: DbTx<L>, table: string, value: string | null, userId: string, results: ReceiptPayload["tables"], jobs: Job[], receiptId: string) {
+    const rule = tables[table]!;
+    const unlink = rule.from === undefined;
+    if (value === null) {
+      results.push({ table, action: rule.action, rows: 0 });
+      return;
+    }
+    switch (rule.action) {
+      case "delete": {
+        if (rule.storage) {
+          const storage = rule.storage;
+          const keys = storage.keys(await tx.select(rule.link, value));
+          if (keys.length > 0) jobs.push(storageJob(receiptId, storage, keys));
+        }
+        results.push({ table, action: "delete", rows: await tx.delete(rule.link, value) });
+        break;
+      }
+      case "anonymize": {
+        results.push({ table, action: "anonymize", rows: await tx.update(rule.link, value, rule.fields, { unlink: unlink && !rule.keepLink }) });
+        break;
+      }
+      case "keep": {
+        const strip = rule.strip ?? [];
+        const rows =
+          strip.length > 0 || !rule.keepLink
+            ? await tx.update(rule.link, value, Object.fromEntries(strip.map((f) => [f, null])), { unlink: unlink && !rule.keepLink })
+            : await tx.count(rule.link, value);
+        results.push({ table, action: "keep", rows, reason: rule.reason, stripped: strip.length > 0 ? strip : undefined });
+        break;
+      }
+      case "transferOrDelete": {
+        let transferred = 0;
+        let deleted = 0;
+        for (const row of await tx.select(rule.link, value)) {
+          const outcome = await rule.resolve({ row, userId, db: tx.raw });
+          if (outcome === "needs_decision") throw new NeedsDecisionError(table, row);
+          const one = tx.byKey(rule.link, row, rule.key);
+          if (outcome === "delete") {
+            deleted += await tx.delete(one, value);
+          } else {
+            transferred += await tx.update(one, value, {}, { relink: outcome.transferTo });
           }
         }
-      }
-      results.push({ table: "user", action: "delete", rows: await tx.delete(user.link, userId) });
-      return results;
-    });
-
-    const leftovers: { table: string; rows: number }[] = [];
-    for (const table of order) {
-      const rule = tables[table]!;
-      if (rule.action === "delete" || rule.action === "transferOrDelete") {
-        const rows = await db.count(rule.link, userId);
-        if (rows > 0) leftovers.push({ table, rows });
+        if (transferred > 0) results.push({ table, action: "transferred", rows: transferred });
+        results.push({ table, action: "delete", rows: deleted });
+        break;
       }
     }
-    const userLeft = await db.count(user.link, userId);
-    if (userLeft > 0) leftovers.push({ table: "user", rows: userLeft });
-    if (leftovers.length > 0) throw new VerificationError(leftovers);
-
-    const serviceResults: ReceiptPayload["services"] = [];
-    for (const target of storageRows) {
-      const result = await withRetries(retries, () => target.erase(target.rows));
-      serviceResults.push({ name: target.name, ...result });
-    }
-    for (const { connector, id } of serviceIds) {
-      if (!id) {
-        serviceResults.push({ name: connector.name, state: "confirmed", note: "user not linked to this service" });
-        continue;
-      }
-      const result = await withRetries(retries, () => connector.erase(id, ctx));
-      if (connector.suppress && result.state !== "failed") {
-        await connector.suppress(id, ctx).catch(() => undefined);
-      }
-      serviceResults.push({ name: connector.name, ...result });
-    }
-
-    const payload: ReceiptPayload = {
-      id: newReceiptId(),
-      userHash: hashUserId(userId, config.receipts.salt),
-      createdAt: new Date().toISOString(),
-      reason: options.reason,
-      tables: tableResults,
-      services: serviceResults,
-      verified: true,
-      version: VERSION,
-    };
-    return signReceipt(payload, config.receipts.privateKey);
   }
 
-  async function exportData(userId: string): Promise<ExportResult> {
-    const userRow = await loadUser(userId);
+  function storageJob(receiptId: string, storage: StorageTarget, keys: string[]): Job {
+    return {
+      stored: newJob(receiptId, storage.name, "storage", null, JSON.stringify(keys)),
+      run: () => storage.erase(keys),
+    };
+  }
+
+  function newJob(receiptId: string, targetName: string, kind: StoredJob["kind"], externalRef: string | null, data: string | null): StoredJob {
+    return {
+      id: `${receiptId}:${targetName}`,
+      receiptId,
+      target: targetName,
+      kind,
+      state: "pending",
+      attempts: 0,
+      lastError: null,
+      externalRef,
+      data,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  function jobRunner(stored: StoredJob): () => Promise<ServiceResult> {
+    if (stored.kind === "storage") {
+      const storage = storages.get(stored.target);
+      if (!storage) return async () => ({ state: "manual", note: `no storage named "${stored.target}" in the config any more` });
+      const keys = JSON.parse(stored.data ?? "[]") as string[];
+      return () => storage.erase(keys);
+    }
+    const connector = services.find((s) => s.name === stored.target);
+    if (!connector) return async () => ({ state: "manual", note: `no service named "${stored.target}" in the config any more` });
+    const id = stored.externalRef;
+    if (!id) return async () => ({ state: "manual", note: "the user's id in this service was not saved" });
+    return async () => {
+      const result = await connector.erase(id, ctx);
+      if (connector.suppress && result.state !== "failed") await connector.suppress(id, ctx).catch(() => undefined);
+      return result;
+    };
+  }
+
+  async function runJobs(store: Store, jobs: Job[]): Promise<void> {
+    for (const job of jobs) {
+      const { result, tries, error } = await withRetries(retries, job.run);
+      const done = result.state !== "failed";
+      job.stored.state = result.state;
+      job.stored.attempts += tries;
+      job.stored.lastError = error;
+      job.stored.externalRef = done ? (result.ref ?? null) : job.stored.externalRef;
+      job.stored.data = done ? null : job.stored.data;
+      job.stored.updatedAt = new Date().toISOString();
+      await store.updateJob(job.stored.id, {
+        state: job.stored.state,
+        attempts: job.stored.attempts,
+        lastError: job.stored.lastError,
+        externalRef: job.stored.externalRef,
+        data: job.stored.data,
+        updatedAt: job.stored.updatedAt,
+      });
+      (job as Job & { note?: string }).note = result.note;
+    }
+  }
+
+  function finalPayload(payload: ReceiptPayload, jobs: (StoredJob & { note?: string })[]): ReceiptPayload {
+    const fromJobs = jobs.map((j) => ({ name: j.target, state: j.state, ref: j.state === "failed" ? undefined : (j.externalRef ?? undefined), note: j.note ?? j.lastError ?? undefined }));
+    const unchanged = payload.services.filter((s) => !jobs.some((j) => j.target === s.name));
+    return { ...payload, services: [...unchanged, ...fromJobs] };
+  }
+
+  async function eraseDatabase(userId: string, receiptId: string, record: boolean, options: EraseOptions) {
+    return db.transaction(async (tx) => {
+      const store = storeOf(tx);
+      const userRow = await loadUser(tx, userId);
+      const results: ReceiptPayload["tables"] = [];
+      const jobs: Job[] = [];
+
+      for (const table of before) await applyRule(tx, table, userId, userId, results, jobs, receiptId);
+      results.push({ table: "user", action: "delete", rows: await tx.delete(user.link, userId) });
+      for (const table of owned) await applyRule(tx, table, target(table, userId, userRow), userId, results, jobs, receiptId);
+
+      const leftovers: { table: string; rows: number }[] = [];
+      for (const table of [...before, ...owned]) {
+        const rule = tables[table]!;
+        const value = target(table, userId, userRow);
+        if (value !== null && (rule.action === "delete" || rule.action === "transferOrDelete")) {
+          const rows = await tx.count(rule.link, value);
+          if (rows > 0) leftovers.push({ table, rows });
+        }
+      }
+      const userLeft = await tx.count(user.link, userId);
+      if (userLeft > 0) leftovers.push({ table: "user", rows: userLeft });
+      if (leftovers.length > 0) throw new VerificationError(leftovers);
+
+      const notLinked: ReceiptPayload["services"] = [];
+      for (const connector of services) {
+        const id = connector.identify(userRow) ?? null;
+        if (!id) {
+          notLinked.push({ name: connector.name, state: "confirmed", note: "user not linked to this service" });
+          continue;
+        }
+        const stored = newJob(receiptId, connector.name, "service", String(id), null);
+        jobs.push({ stored, run: jobRunner(stored) });
+      }
+
+      const userHash = hashUserId(userId, config.receipts.salt);
+      const payload: ReceiptPayload = {
+        id: receiptId,
+        userHash,
+        createdAt: new Date().toISOString(),
+        reason: options.reason,
+        tables: results,
+        services: [...notLinked, ...jobs.map((j) => ({ name: j.stored.target, state: "pending" as const }))],
+        verified: true,
+        version: VERSION,
+      };
+
+      if (record) {
+        await store.insertReceipt({ id: receiptId, userHash, createdAt: payload.createdAt, receipt: JSON.stringify(signReceipt(payload, config.receipts.privateKey)) });
+        await store.insertJobs(jobs.map((j) => j.stored));
+        await store.markErased(userHash, payload.createdAt);
+      }
+      return { payload, jobs };
+    });
+  }
+
+  async function erase(id: string | number, options: EraseOptions = {}): Promise<Receipt> {
+    const userId = String(id);
+    const userHash = hashUserId(userId, config.receipts.salt);
+    const store = storeOf(db);
+    const existing = await store.findReceiptByUser(userHash);
+    if (existing) return JSON.parse(existing.receipt) as Receipt;
+
+    const { payload, jobs } = await eraseDatabase(userId, newReceiptId(), true, options);
+    await runJobs(store, jobs);
+    const receipt = signReceipt(finalPayload(payload, jobs.map((j) => ({ ...j.stored, note: (j as Job & { note?: string }).note }))), config.receipts.privateKey);
+    await store.updateReceipt(receipt.id, JSON.stringify(receipt));
+    return receipt;
+  }
+
+  async function status(receiptId: string): Promise<ReceiptStatus> {
+    if (!useStore) throw new ConfigError("status() needs receipts.store. Turn it on and run `npx sandprint migrate`");
+    const stored = await db.store.getReceipt(receiptId);
+    if (!stored) throw new ReceiptNotFoundError(receiptId);
+    const jobs = await db.store.listJobs({ receiptId });
+    return {
+      receipt: JSON.parse(stored.receipt) as Receipt,
+      done: jobs.every((j) => !OPEN_STATES.includes(j.state)),
+      services: jobs.map((j) => ({ name: j.target, state: j.state, attempts: j.attempts, lastError: j.lastError, updatedAt: j.updatedAt })),
+    };
+  }
+
+  async function resume(): Promise<ReceiptStatus[]> {
+    if (!useStore) throw new ConfigError("resume() needs receipts.store. Turn it on and run `npx sandprint migrate`");
+    const open = await db.store.listJobs({ states: OPEN_STATES });
+    const receiptIds = [...new Set(open.map((j) => j.receiptId))];
+    const statuses: ReceiptStatus[] = [];
+    for (const receiptId of receiptIds) {
+      const jobs = open.filter((j) => j.receiptId === receiptId).map((stored) => ({ stored, run: jobRunner(stored) }));
+      await runJobs(db.store, jobs);
+      const stored = await db.store.getReceipt(receiptId);
+      if (stored) {
+        const all = await db.store.listJobs({ receiptId });
+        const notes = new Map(jobs.map((j) => [j.stored.id, (j as Job & { note?: string }).note]));
+        const { signature: _signature, ...payload } = JSON.parse(stored.receipt) as Receipt;
+        const receipt = signReceipt(finalPayload(payload, all.map((j) => ({ ...j, note: notes.get(j.id) }))), config.receipts.privateKey);
+        await db.store.updateReceipt(receiptId, JSON.stringify(receipt));
+      }
+      statuses.push(await status(receiptId));
+    }
+    return statuses;
+  }
+
+  async function erasedList(since?: string) {
+    if (!useStore) throw new ConfigError("erased() needs receipts.store. Turn it on and run `npx sandprint migrate`");
+    return db.store.listErased(since);
+  }
+
+  async function replay(options: { since?: string; from?: { userHash: string; erasedAt: string }[]; services?: boolean } = {}): Promise<ReplayResult[]> {
+    const list = options.from ? options.from.filter((e) => !options.since || e.erasedAt >= options.since) : await erasedList(options.since);
+    const erased = new Set(list.map((e) => e.userHash));
+    const results: ReplayResult[] = [];
+    if (erased.size === 0) return results;
+    for (const value of await db.values(user.link)) {
+      if (value === null || value === undefined) continue;
+      const userId = String(value);
+      const userHash = hashUserId(userId, config.receipts.salt);
+      if (!erased.has(userHash)) continue;
+      const { payload, jobs } = await eraseDatabase(userId, newReceiptId(), false, { reason: "replay after restore" });
+      if (options.services) await runJobs(noStore, jobs);
+      results.push({ userHash, tables: payload.tables });
+    }
+    return results;
+  }
+
+  async function exportData(id: string | number): Promise<ExportResult> {
+    const userId = String(id);
+    const userRow = await loadUser(db, userId);
     const result: ExportResult = { createdAt: new Date().toISOString(), tables: { user: [userRow] }, services: {} };
-    for (const table of order) {
+    for (const table of [...before, ...owned]) {
       const rule = tables[table]!;
-      const rows = await db.select(rule.link, userId);
+      const value = target(table, userId, userRow);
+      const rows = value === null ? [] : await db.select(rule.link, value);
       result.tables[table] = rows;
-      if (rule.action === "delete" && rule.storage?.export) {
-        result.services[rule.storage.name] = await rule.storage.export(rows);
+      if (rule.action === "delete" && rule.storage) {
+        result.services[rule.storage.name] = rule.storage.keys(rows);
       }
     }
     for (const connector of services) {
@@ -231,7 +442,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     return result;
   }
 
-  return { config: config as SandprintConfig<unknown>, preview, erase, export: exportData };
+  return { config: config as SandprintConfig<unknown>, preview, erase, export: exportData, status, resume, erased: erasedList, replay };
 }
 
 export function defineConnector(connector: Connector): Connector {

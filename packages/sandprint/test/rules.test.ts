@@ -99,6 +99,20 @@ describe("init rules", () => {
     expect(rule("ratings")).toBeUndefined();
   });
 
+  it("reads foreign keys declared at table level", async () => {
+    const { foreignKey } = await import("drizzle-orm/pg-core");
+    const people = pgTable("people", { id: text("id").primaryKey() });
+    const albums = pgTable("albums", { id: text("id").primaryKey(), ownerRef: text("owner_ref") }, (t) => [
+      foreignKey({ columns: [t.ownerRef], foreignColumns: [people.id] }),
+    ]);
+    const photos = pgTable("photos", { id: text("id").primaryKey(), albumRef: text("album_ref") }, (t) => [
+      foreignKey({ columns: [t.albumRef], foreignColumns: [albums.id] }),
+    ]);
+    const own = analyzeSchema([{ importPath: "./schema", module: { people, albums, photos } }], { usersTable: "people" });
+    expect(own.tables.find((t) => t.dbName === "albums")).toMatchObject({ linkKind: "foreignKey", linkColumn: "ownerRef" });
+    expect(own.tables.find((t) => t.dbName === "photos")).toMatchObject({ linkKind: "path", linkColumn: "albumRef" });
+  });
+
   it("writes chains as path() rules", () => {
     const drizzle = renderConfig(analysis, { schemaImports: ["./schema"], dbImport: "./db" });
     expect(drizzle).toContain('import { drizzleAdapter, path } from "sandprint/drizzle";');
@@ -108,8 +122,10 @@ describe("init rules", () => {
     expect(typeorm).toContain('link: path(link("entries", "journalId"), link("journals", "memberId")),');
   });
 
-  it("warns about one-to-one rows the users table points to", () => {
-    expect(analysis.warnings).toContainEqual(expect.stringMatching(/^members\.avatarId points to one pictures row per user/));
+  it("deletes one-to-one rows the users table points to, after the user row", () => {
+    expect(rule("pictures")).toMatchObject({ action: "delete", linkKind: "owned", linkColumn: "id", from: "avatarId" });
+    const config = renderConfig(analysis, { schemaImports: ["./schema"], dbImport: "./db" });
+    expect(config).toContain('      link: schema.pictures.id,\n      from: "avatarId",\n      action: "delete",');
   });
 });
 
@@ -156,10 +172,10 @@ describe("typeorm init rules", () => {
     await (ds as unknown as { buildMetadatas(): Promise<void> }).buildMetadatas();
     const result = analyzeTypeOrm([...ds.entityMetadatas], { usersTable: "people" });
     const names = result.tables.map((t) => t.dbName);
-    expect(names.sort()).toEqual(["notes", "team_people"]);
+    expect(names.sort()).toEqual(["notes", "photos", "team_people"]);
     expect(result.tables.find((t) => t.dbName === "notes")).toMatchObject({ ref: "Note", action: "delete", linkColumn: "person" });
     expect(result.tables.find((t) => t.dbName === "team_people")).toMatchObject({ ref: "TeamPerson", linkColumn: "person" });
-    expect(result.warnings).toContainEqual(expect.stringMatching(/^people\.photo points to one photos row per user/));
+    expect(result.tables.find((t) => t.dbName === "photos")).toMatchObject({ linkKind: "owned", linkColumn: "id", from: "photo" });
   });
 });
 

@@ -18,6 +18,7 @@
         "why": "not sure. Choose delete, anonymize or keep",
         "after": [
           "message",
+          "stream",
           "vote"
         ]
       },
@@ -26,7 +27,10 @@
         "link": "userId",
         "linkKind": "foreignKey",
         "action": "decide",
-        "why": "not sure. Choose delete, anonymize or keep"
+        "why": "not sure. Choose delete, anonymize or keep",
+        "after": [
+          "suggestion"
+        ]
       },
       {
         "table": "Message_v2",
@@ -40,6 +44,16 @@
         "after": [
           "vote"
         ]
+      },
+      {
+        "table": "Stream",
+        "link": "chatId",
+        "linkKind": "path",
+        "via": [
+          "Chat.userId"
+        ],
+        "action": "decide",
+        "why": "belongs to Chat rows. If you delete those, delete these too"
       },
       {
         "table": "Suggestion",

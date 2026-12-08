@@ -2,28 +2,74 @@ export type Action = "delete" | "anonymize" | "keep" | "transferOrDelete";
 
 export type Row = Record<string, unknown>;
 
-export type TransferOutcome = "transferred" | "delete" | "needs_decision";
+export type TransferOutcome = { transferTo: string | number } | "delete" | "needs_decision";
+
+export interface UpdateOptions {
+  unlink?: boolean;
+  relink?: string | number;
+}
 
 export interface DbTx<L> {
+  readonly raw: unknown;
+  readonly store: Store;
   count(link: L, userId: string): Promise<number>;
   select(link: L, userId: string): Promise<Row[]>;
-  update(link: L, userId: string, values: Row, options?: { unlink?: boolean }): Promise<number>;
+  update(link: L, userId: string, values: Row, options?: UpdateOptions): Promise<number>;
   delete(link: L, userId: string): Promise<number>;
+  byKey(link: L, row: Row, key?: string[]): L;
+  values(link: L): Promise<unknown[]>;
 }
 
 export interface DbAdapter<L> extends DbTx<L> {
   transaction<T>(fn: (tx: DbTx<L>) => Promise<T>): Promise<T>;
+  connect?(): Promise<void>;
+  close?(): Promise<void>;
+}
+
+export type JobState = "pending" | "requested" | "accepted" | "confirmed" | "failed" | "manual";
+
+export interface StoredReceipt {
+  id: string;
+  userHash: string;
+  createdAt: string;
+  receipt: string;
+}
+
+export interface StoredJob {
+  id: string;
+  receiptId: string;
+  target: string;
+  kind: "service" | "storage";
+  state: JobState;
+  attempts: number;
+  lastError: string | null;
+  externalRef: string | null;
+  data: string | null;
+  updatedAt: string;
+}
+
+export interface Store {
+  findReceiptByUser(userHash: string): Promise<StoredReceipt | null>;
+  getReceipt(id: string): Promise<StoredReceipt | null>;
+  insertReceipt(receipt: StoredReceipt): Promise<void>;
+  updateReceipt(id: string, receipt: string): Promise<void>;
+  insertJobs(jobs: StoredJob[]): Promise<void>;
+  updateJob(id: string, fields: Partial<Pick<StoredJob, "state" | "attempts" | "lastError" | "externalRef" | "data" | "updatedAt">>): Promise<void>;
+  listJobs(filter: { receiptId?: string; states?: JobState[] }): Promise<StoredJob[]>;
+  markErased(userHash: string, erasedAt: string): Promise<void>;
+  listErased(since?: string): Promise<{ userHash: string; erasedAt: string }[]>;
 }
 
 export interface StorageTarget {
   name: string;
-  erase(rows: Row[]): Promise<ServiceResult>;
-  export?(rows: Row[]): Promise<unknown>;
+  keys(rows: Row[]): string[];
+  erase(keys: string[]): Promise<ServiceResult>;
 }
 
 interface BaseRule<L> {
   link: L;
   after?: string[];
+  from?: string;
 }
 
 export interface DeleteRule<L> extends BaseRule<L> {
@@ -46,12 +92,13 @@ export interface KeepRule<L> extends BaseRule<L> {
 
 export interface TransferOrDeleteRule<L> extends BaseRule<L> {
   action: "transferOrDelete";
-  resolve(input: { userId: string; tx: DbTx<L> }): Promise<TransferOutcome>;
+  key?: string[];
+  resolve(input: { row: Row; userId: string; db: unknown }): Promise<TransferOutcome>;
 }
 
 export type TableRule<L> = DeleteRule<L> | AnonymizeRule<L> | KeepRule<L> | TransferOrDeleteRule<L>;
 
-export type ServiceState = "pending" | "requested" | "accepted" | "confirmed" | "failed" | "manual";
+export type ServiceState = JobState;
 
 export interface ServiceResult {
   state: ServiceState;
@@ -79,6 +126,7 @@ export interface SandprintConfig<L> {
   receipts: {
     privateKey: string;
     salt: string;
+    store?: boolean;
   };
   retries?: number;
   fetch?: typeof fetch;
@@ -116,6 +164,12 @@ export interface Receipt extends ReceiptPayload {
 
 export interface EraseOptions {
   reason?: string;
+}
+
+export interface ReceiptStatus {
+  receipt: Receipt;
+  done: boolean;
+  services: { name: string; state: JobState; attempts: number; lastError: string | null; updatedAt: string }[];
 }
 
 export interface ExportResult {

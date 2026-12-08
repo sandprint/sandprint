@@ -1,5 +1,6 @@
 import type { DataSource, EntityManager, EntityMetadata, EntityTarget, ObjectLiteral } from "typeorm";
 import type { ColumnMetadata } from "typeorm/metadata/ColumnMetadata.js";
+import { numbered, sqlStore, type RunSql } from "../core/store.js";
 import type { DbAdapter, DbTx, Row } from "../core/types.js";
 
 export interface TypeOrmLink {
@@ -11,7 +12,11 @@ export interface TypeOrmPath {
   readonly sandprintPath: readonly TypeOrmLink[];
 }
 
-export type TypeOrmRuleLink = TypeOrmLink | TypeOrmPath;
+export interface TypeOrmKeyed {
+  readonly sandprintKeyed: { base: TypeOrmRuleLink; match: Row };
+}
+
+export type TypeOrmRuleLink = TypeOrmLink | TypeOrmPath | TypeOrmKeyed;
 
 export function link(entity: EntityTarget<ObjectLiteral>, column: string): TypeOrmLink {
   return { entity, column };
@@ -24,6 +29,10 @@ export function path(...steps: TypeOrmLink[]): TypeOrmPath {
 
 function isPath(l: TypeOrmRuleLink): l is TypeOrmPath {
   return Array.isArray((l as TypeOrmPath).sandprintPath);
+}
+
+function isKeyed(l: TypeOrmRuleLink): l is TypeOrmKeyed {
+  return Boolean((l as TypeOrmKeyed).sandprintKeyed);
 }
 
 function resolve(manager: EntityManager, l: TypeOrmLink): { meta: EntityMetadata; column: ColumnMetadata } {
@@ -43,18 +52,46 @@ function referenced(column: ColumnMetadata, from: EntityMetadata, to: EntityMeta
   throw new Error(`Sandprint: path step "${from.name}.${column.propertyPath}" must point to an entity with one primary key`);
 }
 
+function runner(manager: EntityManager): RunSql {
+  const type = manager.connection.options.type;
+  const postgres = type === "postgres" || type === "cockroachdb" || type === "aurora-postgres";
+  return async (text, params) => {
+    const result = await manager.query(postgres ? numbered(text) : text, params);
+    return Array.isArray(result) ? (result as Row[]) : [];
+  };
+}
+
 function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
   const escape = (name: string) => manager.connection.driver.escape(name);
   const table = (meta: EntityMetadata) => meta.tablePath.split(".").map(escape).join(".");
 
   function first(l: TypeOrmRuleLink): TypeOrmLink {
+    if (isKeyed(l)) return first(l.sandprintKeyed.base);
     return isPath(l) ? l.sandprintPath[0]! : l;
   }
 
-  function condition(l: TypeOrmRuleLink, prefix: string): string {
+  function direct(l: TypeOrmRuleLink): TypeOrmLink | null {
+    const base = isKeyed(l) ? l.sandprintKeyed.base : l;
+    return isPath(base) || isKeyed(base) ? null : base;
+  }
+
+  function condition(l: TypeOrmRuleLink, prefix: string, userId: string): { where: string; params: Row } {
+    if (isKeyed(l)) {
+      const { meta } = resolve(manager, first(l));
+      const params: Row = {};
+      const parts = Object.entries(l.sandprintKeyed.match).map(([property, value], i) => {
+        const column = meta.findColumnWithPropertyPath(property);
+        if (!column) throw new Error(`Sandprint: "${meta.name}.${property}" is not a column`);
+        params[`sandprintKey${i}`] = value;
+        return `${prefix}${escape(column.databaseName)} = :sandprintKey${i}`;
+      });
+      return { where: parts.join(" AND "), params };
+    }
     const steps = isPath(l) ? l.sandprintPath : [l];
     const resolved = steps.map((s) => resolve(manager, s));
     const last = resolved[resolved.length - 1]!;
+    const params = { sandprintUserId: userId };
+    if (resolved.length === 1) return { where: `${prefix}${escape(last.column.databaseName)} = :sandprintUserId`, params };
     let inner = `${escape(`sp${resolved.length - 1}`)}.${escape(last.column.databaseName)} = :sandprintUserId`;
     for (let i = resolved.length - 2; i >= 0; i--) {
       const next = resolved[i + 1]!;
@@ -63,19 +100,23 @@ function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
       const column = i === 0 ? `${prefix}${escape(resolved[0]!.column.databaseName)}` : `${escape(`sp${i}`)}.${escape(resolved[i]!.column.databaseName)}`;
       inner = `${column} IN (SELECT ${alias}.${escape(target)} FROM ${table(next.meta)} ${alias} WHERE ${inner})`;
     }
-    return resolved.length === 1 ? `${prefix}${escape(last.column.databaseName)} = :sandprintUserId` : inner;
+    return { where: inner, params };
   }
 
   async function count(l: TypeOrmRuleLink, userId: string): Promise<number> {
     const { meta } = resolve(manager, first(l));
-    return manager.createQueryBuilder(meta.target, "t").where(condition(l, `${escape("t")}.`), { sandprintUserId: userId }).getCount();
+    const { where, params } = condition(l, `${escape("t")}.`, userId);
+    return manager.createQueryBuilder(meta.target, "t").where(where, params).getCount();
   }
 
   return {
+    raw: manager,
+    store: sqlStore(runner(manager)),
     count,
     async select(l, userId) {
       const { meta } = resolve(manager, first(l));
-      const rows = await manager.createQueryBuilder(meta.target, "t").where(condition(l, `${escape("t")}.`), { sandprintUserId: userId }).getMany();
+      const { where, params } = condition(l, `${escape("t")}.`, userId);
+      const rows = await manager.createQueryBuilder(meta.target, "t").where(where, params).loadAllRelationIds().getMany();
       return rows.map((r) => ({ ...r }) as Row);
     },
     async update(l, userId, values, options) {
@@ -83,17 +124,39 @@ function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
       if (rows === 0) return 0;
       const { meta } = resolve(manager, first(l));
       const set: Row = { ...values };
-      if (options?.unlink && !isPath(l)) set[l.column] = null;
+      const column = direct(l);
+      if (options?.relink !== undefined) {
+        if (!column) throw new Error(`Sandprint: cannot transfer rows of "${meta.name}" through a path. Link it with a direct column`);
+        const target = resolve(manager, column).column;
+        set[column.column] = target.relationMetadata ? { [target.referencedColumn?.propertyName ?? "id"]: options.relink } : options.relink;
+      } else if (options?.unlink && column) {
+        set[column.column] = null;
+      }
       if (Object.keys(set).length === 0) return rows;
-      await manager.createQueryBuilder().update(meta.target).set(set).where(condition(l, ""), { sandprintUserId: userId }).execute();
+      const { where, params } = condition(l, "", userId);
+      await manager.createQueryBuilder().update(meta.target).set(set).where(where, params).execute();
       return rows;
     },
     async delete(l, userId) {
       const rows = await count(l, userId);
       if (rows === 0) return 0;
       const { meta } = resolve(manager, first(l));
-      await manager.createQueryBuilder().delete().from(meta.target).where(condition(l, ""), { sandprintUserId: userId }).execute();
+      const { where, params } = condition(l, "", userId);
+      await manager.createQueryBuilder().delete().from(meta.target).where(where, params).execute();
       return rows;
+    },
+    byKey(l, row, key) {
+      const { meta } = resolve(manager, first(l));
+      const properties = key?.length ? key : meta.primaryColumns.map((c) => c.propertyPath);
+      if (properties.length === 0) throw new Error(`Sandprint: entity "${meta.name}" has no primary key. Pass key in its rule`);
+      return { sandprintKeyed: { base: l, match: Object.fromEntries(properties.map((p) => [p, row[p]])) } };
+    },
+    async values(l) {
+      const column = direct(l);
+      if (!column) throw new Error("Sandprint: the user link must be a column");
+      const { meta, column: meta2 } = resolve(manager, column);
+      const rows = (await manager.createQueryBuilder(meta.target, "t").select(`${escape("t")}.${escape(meta2.databaseName)}`, "value").getRawMany()) as { value: unknown }[];
+      return rows.map((r) => r.value);
     },
   };
 }
@@ -102,5 +165,11 @@ export function typeormAdapter(dataSource: DataSource): DbAdapter<TypeOrmRuleLin
   return {
     ...makeTx(dataSource.manager),
     transaction: (fn) => dataSource.transaction((manager) => fn(makeTx(manager))),
+    async connect() {
+      if (!dataSource.isInitialized) await dataSource.initialize();
+    },
+    async close() {
+      if (dataSource.isInitialized) await dataSource.destroy();
+    },
   };
 }

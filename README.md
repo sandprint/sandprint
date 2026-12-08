@@ -76,7 +76,7 @@ comments -> posts -> workspace_members -> workspaces -> sessions -> files -> use
 ### 4. Erase
 
 - Database changes run in a single transaction. If one step fails, everything rolls back.
-- Outside services run after the database succeeds, as jobs with retries. If your server crashes, the job resumes where it stopped.
+- Outside services run after the database succeeds, as jobs with retries. The jobs are saved in your database, so `sandprint resume` finishes them after a crash.
 - Some services take days to confirm (Stripe up to 30 days). Sandprint tracks each one: `requested`, `accepted`, `confirmed`.
 
 ### 5. Verify and prove
@@ -173,7 +173,11 @@ Uninstalling never touches your users' data.
 | `npx sandprint verify <receipt.json> --key <public.pem>` | Check a receipt is signed and unchanged |
 | `npx sandprint init` | Generate `sandprint.config.ts` from your Drizzle, Prisma or TypeORM schema |
 | `npx sandprint check` | Fail CI when a table or personal data has no rule |
-| `npx sandprint replay --since <date>` | Re-erase users after a backup restore (coming in v0.1) |
+| `npx sandprint migrate` | Print the SQL for Sandprint's own tables. `--dialect mysql` or `sqlite`, or `--prisma` for Prisma models |
+| `npx sandprint status <receipt id>` | Show a receipt and its service jobs |
+| `npx sandprint resume` | Finish service jobs that are pending or failed |
+| `npx sandprint erased` | Print the list of erased users (hashed ids) |
+| `npx sandprint replay --from erased.json --since <date>` | Erase again users who come back after a backup restore |
 
 ### Generate your config
 
@@ -219,6 +223,19 @@ npx sandprint init --force                       # replace an existing config
 
 Review every rule. You know your data better than any default.
 
+### Create Sandprint's tables
+
+Sandprint saves receipts, service jobs and a list of erased users in three small tables in your database: `sandprint_receipts`, `sandprint_jobs` and `sandprint_erased`. They hold hashed ids and counts, no personal data.
+
+- Drizzle: add the tables to your schema and let drizzle-kit make the migration:
+  ```ts
+  export { sandprintPgTables } from "sandprint/drizzle"; // or sandprintMySqlTables, sandprintSqliteTables
+  ```
+- Prisma: paste the models from `npx sandprint migrate --prisma --dialect postgres` into `schema.prisma`.
+- Anything else: run the SQL from `npx sandprint migrate --dialect postgres` (or `mysql`, `sqlite`).
+
+Without these tables, set `receipts: { store: false }`. Erase still works, but it cannot return the earlier receipt when called twice, and `status`, `resume` and `replay` are off.
+
 ### Example config
 
 ```ts
@@ -245,7 +262,11 @@ export const sandprint = defineSandprint({
       link: t.workspaces.ownerId,
       action: "transferOrDelete",
       after: ["workspaceMembers"],
-      resolve: async ({ userId, tx }) => "delete",
+      resolve: async ({ row, userId, db }) => {
+        const admin = await findOtherAdmin(db, row.id, userId); // your own query
+        if (admin) return { transferTo: admin.id };
+        return (await hasOtherMembers(db, row.id, userId)) ? "needs_decision" : "delete";
+      },
     },
     invoices: {
       link: t.invoices.userId,
@@ -258,6 +279,7 @@ export const sandprint = defineSandprint({
       action: "delete",
       storage: s3({ bucket: "uploads", key: (row) => row.path as string }),
     },
+    avatars: { link: t.avatars.id, from: "avatarId", action: "delete" },
   },
 
   services: [
@@ -276,6 +298,10 @@ export const sandprint = defineSandprint({
 Create the signing keys once with `npx sandprint keygen`.
 
 `after` tells Sandprint to process a table after others, for example workspaces after their members.
+
+`resolve()` runs once for each row the user owns, inside the erase transaction. `db` is your ORM's transaction (Drizzle, Prisma or TypeORM), so your queries see the same data. Return `{ transferTo: id }` to give the row to someone else, `"delete"`, or `"needs_decision"` to stop the erase and change nothing.
+
+`from` is for rows the user row points to, like a profile photo: `users.avatarId` points to `avatars.id`. Sandprint reads the id from the user row, deletes the user row, then deletes that row. `init` writes these rules for one-to-one links.
 
 Tables with no direct link to the user can use a path. Each step is a column that points to the next table, and the last step points to the user:
 
@@ -314,6 +340,8 @@ Nothing is changed by `preview`.
 const receipt = await sandprint.erase(userId);
 ```
 
+Calling `erase` again for the same user returns the same receipt.
+
 ### Export
 
 ```ts
@@ -323,9 +351,14 @@ const data = await sandprint.export(userId);
 
 Returns every row Sandprint finds for the user, per table and per service, as plain JSON you can send to the user.
 
-### Check job status (coming in v0.1)
+### Check job status
 
-Today, outside services are called right after the database part, and the receipt shows each service's result. Saved jobs, retries after a crash and `sandprint.status(receiptId)` come in v0.1.
+```ts
+const { done, services } = await sandprint.status(receipt.id);
+// services: [{ name: "stripe", state: "confirmed", attempts: 1, lastError: null, updatedAt: "..." }]
+```
+
+If a service was down, its job stays `failed`. Run `sandprint.resume()` or `npx sandprint resume` later, for example from a daily cron job. It retries open jobs and signs the receipt again with the new states.
 
 ---
 
@@ -451,13 +484,21 @@ check: {
 
 ## Backups
 
-Coming in v0.1. You usually cannot edit old backups. Sandprint will keep a list of erased user IDs (no personal data). After restoring a backup, you will run:
+You usually cannot edit old backups. Sandprint keeps a list of erased users as hashed ids, no personal data.
+
+That list is in the same database, so a restore brings back an old copy of it. Save it with each backup:
 
 ```bash
-npx sandprint replay --since <backup date>
+npx sandprint erased > erased.json
 ```
 
-Every user erased since that backup is erased again.
+After restoring, erase those users again:
+
+```bash
+npx sandprint replay --from erased.json --since <backup date>
+```
+
+Sandprint hashes every user id in the restored database and erases the ones on the list. Add `--services` to call outside services again too. The salt must be the same as when they were erased.
 
 ## Stop the user from coming back
 
@@ -520,7 +561,7 @@ Throw on errors. Sandprint retries and records the final state on the receipt.
 ## FAQ
 
 **Does Sandprint store my users' data?**
-No. It runs inside your app, against your database. Receipts hold hashed IDs and counts only.
+No. It runs inside your app, against your database. Receipts, jobs and the erased list hold hashed IDs and counts only. A service job keeps the user's id in that service, like a Stripe customer id, until the job succeeds.
 
 **Is this legal advice?**
 No. Sandprint gives you the tools. You decide retention rules with your legal team.
