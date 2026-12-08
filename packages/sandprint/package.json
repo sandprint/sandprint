@@ -8,7 +8,7 @@
     "type": "git",
     "url": "git+https://github.com/sandprint/sandprint.git"
   },
-  "homepage": "https://github.com/sandprint/sandprint#readme",
+  "homepage": "https://sandprint.github.io",
   "bugs": "https://github.com/sandprint/sandprint/issues",
   "keywords": [
     "better-auth",
