@@ -8,6 +8,8 @@ const receipt = await sandprint.erase(userId);
 
 Works with **Drizzle**, **Prisma** and **TypeORM**, on Postgres, MySQL and SQLite.
 
+[Website](https://sandprint.github.io) | [npm](https://www.npmjs.com/package/sandprint)
+
 ## Why
 
 Most apps delete one row in the `users` table and hope for the best. That leaves sessions that still work, files nobody can find, and the same person still in Stripe or your analytics. A careless `ON DELETE CASCADE` can also delete data that belongs to other users.
