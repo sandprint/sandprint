@@ -1,0 +1,35 @@
+name: Commits
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  commits:
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check commit emails and messages
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          fail=0
+          while IFS='|' read -r sha author committer; do
+            case "$author" in *@users.noreply.github.com) ;; *) echo "::error::$sha: author email is not a GitHub private address"; fail=1 ;; esac
+            case "$committer" in *@users.noreply.github.com|noreply@github.com) ;; *) echo "::error::$sha: committer email is not a GitHub private address"; fail=1 ;; esac
+            if git log -1 --format=%B "$sha" | grep -qiE '^co-authored-by:|generated with'; then
+              echo "::error::$sha: message has a co-author or 'Generated with' line"; fail=1
+            fi
+          done < <(git log --format='%h|%ae|%ce' "$BASE..$HEAD")
+          if printf '%s' "$PR_BODY" | grep -qi 'generated with'; then
+            echo "::error::The pull request description has a 'Generated with' line"; fail=1
+          fi
+          exit $fail
