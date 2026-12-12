@@ -61,7 +61,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
       {error && <p className="error">{error}</p>}
 
       <section>
-        <h2>Private notes ({notes.length}) — deleted on erase</h2>
+        <h2>Private notes ({notes.length}): deleted on erase</h2>
         <ul>{notes.map((n) => <li key={n.id}>{n.text}</li>)}</ul>
         <form action={addNote}>
           <input name="text" placeholder="Write a note" />
@@ -70,7 +70,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
       </section>
 
       <section>
-        <h2>Wall posts ({posts.length}) — kept as "Deleted user" on erase</h2>
+        <h2>Wall posts ({posts.length}): kept as "Deleted user" on erase</h2>
         <ul>{posts.map((p) => <li key={p.id}>{p.text}</li>)}</ul>
         <form action={addPost}>
           <input name="text" placeholder="Say something on the public wall" />
@@ -79,7 +79,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
       </section>
 
       <section>
-        <h2>Files ({files.length}) — deleted from disk on erase</h2>
+        <h2>Files ({files.length}): deleted from disk on erase</h2>
         <ul>{files.map((f) => <li key={f.id}>{f.name} <span className="muted">({f.path})</span></li>)}</ul>
         <form action={addFile}>
           <input name="filename" placeholder="File name" />
@@ -89,8 +89,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
       </section>
 
       <section>
-        <h2>Invoices ({invoices.length}) — kept for tax, address and phone cleared</h2>
-        <ul>{invoices.map((i) => <li key={i.id}>{i.amount} ETB, {i.address}, {i.phone}</li>)}</ul>
+        <h2>Invoices ({invoices.length}): kept for tax, address and phone cleared</h2>
+        <ul>{invoices.map((i) => <li key={i.id}>Invoice of {i.amount}, {i.address}, {i.phone}</li>)}</ul>
         <form action={addInvoice}>
           <button>Create an invoice</button>
         </form>
