@@ -2,12 +2,6 @@
 
 A small Next.js app to try Sandprint. It uses better-auth for accounts and PGlite, a Postgres that runs inside Node and saves to `.data`, so there is nothing to set up.
 
-Try it in your browser, nothing to install:
-
-[![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz.svg)](https://stackblitz.com/github/sandprint/sandprint/tree/main/examples/demo)
-
-Or run it on your computer:
-
 ```bash
 npm install
 npm run dev

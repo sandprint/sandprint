@@ -29,9 +29,7 @@ When you call `erase(userId)`, Sandprint:
 
 The same setup also exports a user's data with `sandprint.export(userId)`.
 
-To see it work first, run the [demo app](examples/demo) in your browser: two accounts, one deleted, nothing to set up.
-
-[![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz.svg)](https://stackblitz.com/github/sandprint/sandprint/tree/main/examples/demo)
+To see it work first, run the [demo app](examples/demo): two accounts, one deleted, nothing to set up.
 
 ## Quick start
 
