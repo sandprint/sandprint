@@ -75,7 +75,7 @@ export async function addFile(form: FormData) {
 
 export async function addInvoice() {
   const user = await signedIn();
-  await db.insert(t.invoices).values({ userId: user.id, amount: 1200, address: "Bole, Addis Ababa", phone: "+251 911 000 000" });
+  await db.insert(t.invoices).values({ userId: user.id, amount: 1200, address: "12 Example Street, Springfield", phone: "+1 555 0100" });
   redirect("/");
 }
 
