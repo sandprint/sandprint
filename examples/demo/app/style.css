@@ -5,7 +5,7 @@ nav a { margin-left: 18px; color: #13283a; }
 main { max-width: 860px; margin: 0 auto; padding: 24px; }
 h1 { font-size: 1.6rem; margin: 0 0 8px; }
 h2 { font-size: 1.15rem; margin: 28px 0 8px; }
-section { background: #fff; border-radius: 10px; padding: 16px 20px; margin: 16px 0; }
+section { background: #fff; border-radius: 10px; padding: 16px 20px; margin: 16px 0; overflow-x: auto; }
 form { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 input { padding: 7px 10px; border: 1px solid #b8c4c2; border-radius: 6px; font: inherit; }
 button, .button { padding: 7px 14px; border: 0; border-radius: 6px; background: #1d6b73; color: #fff; font: inherit; cursor: pointer; text-decoration: none; }
