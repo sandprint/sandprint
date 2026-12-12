@@ -1,7 +1,7 @@
 {
   "name": "sandprint",
-  "version": "0.0.7",
-  "description": "Delete a user's data from your whole app with one call: every table, file and outside service, with a signed receipt as proof.",
+  "version": "0.0.8",
+  "description": "Delete a user's data from your whole app with one call: every table, file and outside service, with a signed receipt as proof. For Drizzle, Prisma, TypeORM and better-auth.",
   "license": "MIT",
   "author": "Belayneh Getachew",
   "repository": {
