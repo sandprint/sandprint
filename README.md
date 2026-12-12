@@ -8,7 +8,7 @@ const receipt = await sandprint.erase(userId);
 
 Works with **Drizzle**, **Prisma** and **TypeORM**, on Postgres, MySQL and SQLite.
 
-[Website](https://sandprint.github.io) | [npm](https://www.npmjs.com/package/sandprint)
+[Docs](https://sandprint.github.io/docs/) | [Website](https://sandprint.github.io) | [npm](https://www.npmjs.com/package/sandprint)
 
 ## Why
 
@@ -361,6 +361,10 @@ The database part rolls back fully, so nothing changes. Outside services retry, 
 
 **What does Sandprint not do yet?**
 It does not scan free text, like a message body, for personal data. Your rules decide which columns are cleared.
+
+## Docs
+
+The full docs are at **[sandprint.github.io/docs](https://sandprint.github.io/docs/)**: setup for each ORM and better-auth, outside services, receipts, CI and backups, and the full config, API and CLI reference.
 
 ## Contributing
 
