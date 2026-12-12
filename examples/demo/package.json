@@ -6,8 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "reset": "rm -rf .data",
-    "dev:webpack": "next dev --webpack"
+    "reset": "rm -rf .data"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",
