@@ -1,6 +1,10 @@
+import { CONFIRM_MINUTES, checkConfirm, rulesOf } from "./confirm.js";
+import { ConfigError, NeedsDecisionError, ReceiptNotFoundError, UserNotFoundError, VerificationError } from "./errors.js";
 import { orderTables } from "./graph.js";
-import { type ConfirmClaims, fingerprint, hashUserId, newReceiptId, readConfirm, signConfirm, signReceipt } from "./receipt.js";
+import { hashUserId, newReceiptId, signConfirm, signReceipt } from "./receipt.js";
+import { withRetries } from "./retry.js";
 import { noStore, StoreMissingError } from "./store.js";
+import { summarize } from "./summary.js";
 import type {
   Connector,
   ConnectorContext,
@@ -21,54 +25,12 @@ import type {
   StoredJob,
   TableRule,
 } from "./types.js";
+import { validate } from "./validate.js";
+
+export { checkConfirm } from "./confirm.js";
+export { ConfigError, ConfirmationError, NeedsDecisionError, ReceiptNotFoundError, UserNotFoundError, VerificationError } from "./errors.js";
 
 export const VERSION = "0.0.10";
-
-export class UserNotFoundError extends Error {
-  constructor(userId: string) {
-    super(`Sandprint: no user found with id "${userId}"`);
-    this.name = "UserNotFoundError";
-  }
-}
-
-export class NeedsDecisionError extends Error {
-  constructor(
-    public readonly table: string,
-    public readonly row?: Row,
-  ) {
-    super(`Sandprint: a row in table "${table}" needs a decision. Other members exist but none can take over. Nothing was changed.`);
-    this.name = "NeedsDecisionError";
-  }
-}
-
-export class VerificationError extends Error {
-  constructor(public readonly leftovers: { table: string; rows: number }[]) {
-    super(`Sandprint: rows still linked to the user after erase: ${leftovers.map((l) => `${l.table} (${l.rows})`).join(", ")}. Nothing was changed.`);
-    this.name = "VerificationError";
-  }
-}
-
-export class ReceiptNotFoundError extends Error {
-  constructor(id: string) {
-    super(`Sandprint: no receipt with id "${id}"`);
-    this.name = "ReceiptNotFoundError";
-  }
-}
-
-const CONFIRM_MESSAGES = {
-  missing: "erase needs the token from preview()",
-  invalid: "the confirmation token is not valid",
-  user: "the confirmation token is for another user",
-  expired: "the confirmation token expired. Run preview again",
-  rules: "the rules changed since the preview. Run preview again",
-} as const;
-
-export class ConfirmationError extends Error {
-  constructor(public readonly code: keyof typeof CONFIRM_MESSAGES) {
-    super(`Sandprint: ${CONFIRM_MESSAGES[code]}. Nothing was changed.`);
-    this.name = "ConfirmationError";
-  }
-}
 
 export interface ReplayResult {
   userHash: string;
@@ -88,114 +50,12 @@ export interface Sandprint {
 
 const OPEN_STATES: JobState[] = ["pending", "failed"];
 
-async function withRetries(attempts: number, run: () => Promise<ServiceResult>): Promise<{ result: ServiceResult; tries: number; error: string | null }> {
-  let lastError: unknown;
-  for (let i = 0; i < attempts; i++) {
-    try {
-      return { result: await run(), tries: i + 1, error: null };
-    } catch (error) {
-      lastError = error;
-      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 2 ** i * 200));
-    }
-  }
-  const message = lastError instanceof Error ? lastError.message : String(lastError);
-  return { result: { state: "failed", note: message }, tries: attempts, error: message };
-}
+const CHUNK = 500;
 
-function details(t: PlanItem): string {
-  const parts = [
-    t.transfer !== undefined ? `${t.transfer} transfer, ${t.delete} delete` : "",
-    t.files !== undefined ? `${t.files} files` : "",
-    t.reason ?? "",
-    t.cleared?.length ? `clears ${t.cleared.join(", ")}` : "",
-  ].filter(Boolean);
-  return parts.length > 0 ? `  ${parts.join(". ")}` : "";
-}
-
-function summarize(plan: Omit<Plan, "summary">): string {
-  const width = Math.max(5, ...plan.tables.map((t) => t.table.length), ...plan.services.map((s) => s.name.length));
-  const lines = [
-    `User: ${Object.entries(plan.user)
-      .map(([k, v]) => `${k} ${String(v)}`)
-      .join(", ")}`,
-  ];
-  lines.push(...plan.tables.map((t) => `${t.table.padEnd(width)}  ${String(t.rows).padStart(6)} rows  ${t.action}${details(t)}`));
-  for (const s of plan.services) {
-    lines.push(`${s.name.padEnd(width)}  ${s.id ? "found".padStart(11) : "not linked".padStart(11)}  erase`);
-  }
-  for (const b of plan.blocked) lines.push(`Blocked: ${b.rows} ${b.table} ${b.rows === 1 ? "row needs" : "rows need"} a decision first`);
-  return lines.join("\n");
-}
-
-export class ConfigError extends Error {
-  constructor(message: string) {
-    super(`Sandprint config: ${message}`);
-    this.name = "ConfigError";
-  }
-}
-
-const ACTIONS = new Set(["delete", "anonymize", "keep", "transferOrDelete"]);
-
-function validate<L>(config: SandprintConfig<L>): void {
-  if (!config.receipts?.privateKey) throw new ConfigError("receipts.privateKey is missing. Create one with `npx sandprint keygen`");
-  if (!config.receipts?.salt) throw new ConfigError("receipts.salt is missing");
-  if (config.user.clear !== undefined && (!Array.isArray(config.user.clear) || config.user.clear.some((c) => typeof c !== "string"))) {
-    throw new ConfigError("user.clear must list column names of the user row");
-  }
-  for (const [name, rule] of Object.entries(config.tables) as [
-    string,
-    { action: string; reason?: string; fields?: object; resolve?: unknown; link?: unknown; from?: unknown },
-  ][]) {
-    if (!ACTIONS.has(rule.action)) {
-      throw new ConfigError(`table "${name}" has action "${rule.action}". Choose delete, anonymize, keep or transferOrDelete`);
-    }
-    if (rule.link === undefined || rule.link === null) throw new ConfigError(`table "${name}" has no link`);
-    if (rule.action === "keep" && !rule.reason) throw new ConfigError(`table "${name}" is kept but has no reason`);
-    if (rule.action === "anonymize" && (!rule.fields || Object.keys(rule.fields).length === 0)) {
-      throw new ConfigError(`table "${name}" is anonymized but has no fields`);
-    }
-    if (rule.action === "transferOrDelete" && typeof rule.resolve !== "function") {
-      throw new ConfigError(`table "${name}" needs a resolve() function`);
-    }
-    if (rule.from !== undefined && (typeof rule.from !== "string" || rule.action === "transferOrDelete")) {
-      throw new ConfigError(`table "${name}" has from, which must name a field of the user row and cannot be used with transferOrDelete`);
-    }
-  }
-}
-
-const CONFIRM_MINUTES = 15;
-
-function rulesOf<L>(config: SandprintConfig<L>): string {
-  const describe = (link: L) => config.db.describe?.(link) ?? null;
-  const tables = Object.fromEntries(
-    Object.entries(config.tables).map(([name, rule]) => [
-      name,
-      {
-        link: describe(rule.link),
-        action: rule.action,
-        from: rule.from,
-        after: rule.after,
-        key: rule.action === "transferOrDelete" ? rule.key : undefined,
-        reason: rule.action === "keep" ? rule.reason : undefined,
-        strip: rule.action === "keep" ? rule.strip : undefined,
-        fields: rule.action === "anonymize" ? Object.keys(rule.fields) : undefined,
-        keepLink: rule.action === "keep" || rule.action === "anonymize" ? rule.keepLink : undefined,
-        storage: rule.action === "delete" ? rule.storage?.name : undefined,
-      },
-    ]),
-  );
-  const user = { link: describe(config.user.link), clear: config.user.clear };
-  return fingerprint({ user, tables, services: (config.services ?? []).map((s) => s.name) });
-}
-
-export function checkConfirm<L>(config: SandprintConfig<L>, userId: string, token: string | null): ConfirmClaims {
-  if (!token) throw new ConfirmationError("missing");
-  const claims = readConfirm(token, config.receipts.privateKey);
-  if (!claims) throw new ConfirmationError("invalid");
-  if (claims.userHash !== hashUserId(userId, config.receipts.salt)) throw new ConfirmationError("user");
-  if (Date.parse(claims.expiresAt) <= Date.now()) throw new ConfirmationError("expired");
-  if (claims.rules !== rulesOf(config)) throw new ConfirmationError("rules");
-  return claims;
+function chunks<T>(items: T[]): T[][] {
+  const parts: T[][] = [];
+  for (let i = 0; i < items.length; i += CHUNK) parts.push(items.slice(i, i + CHUNK));
+  return parts;
 }
 
 export const CHECK_MODE = Symbol.for("sandprint.check");
@@ -213,6 +73,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
   const before = order.filter((t) => tables[t]!.from === undefined);
   const owned = order.filter((t) => tables[t]!.from !== undefined);
   const retries = config.retries ?? 3;
+  const concurrency = config.concurrency ?? 4;
   const ctx: ConnectorContext = { fetch: config.fetch ?? globalThis.fetch };
   const useStore = config.receipts?.store !== false;
   const storeOf = (tx: DbTx<L>): Store => (useStore ? tx.store : noStore);
@@ -320,18 +181,25 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
         break;
       }
       case "transferOrDelete": {
-        let transferred = 0;
-        let deleted = 0;
+        const toDelete: Row[] = [];
+        const toTransfer = new Map<string, { to: string | number; rows: Row[] }>();
         for (const row of await tx.select(rule.link, value)) {
           const outcome = await rule.resolve({ row, userId, db: tx.raw });
           if (outcome === "needs_decision") throw new NeedsDecisionError(table, row);
-          const one = tx.byKey(rule.link, row, rule.key);
           if (outcome === "delete") {
-            deleted += await tx.delete(one, value);
+            toDelete.push(row);
           } else {
-            transferred += await tx.update(one, value, {}, { relink: outcome.transferTo });
+            const group = toTransfer.get(String(outcome.transferTo)) ?? { to: outcome.transferTo, rows: [] };
+            group.rows.push(row);
+            toTransfer.set(String(outcome.transferTo), group);
           }
         }
+        let transferred = 0;
+        let deleted = 0;
+        for (const { to, rows } of toTransfer.values()) {
+          for (const part of chunks(rows)) transferred += await tx.update(tx.byKeys(rule.link, part, rule.key), value, {}, { relink: to });
+        }
+        for (const part of chunks(toDelete)) deleted += await tx.delete(tx.byKeys(rule.link, part, rule.key), value);
         if (transferred > 0) results.push({ table, action: "transferred", rows: transferred });
         results.push({ table, action: "delete", rows: deleted });
         break;
@@ -380,25 +248,31 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
   }
 
   async function runJobs(store: Store, jobs: Job[]): Promise<void> {
-    for (const job of jobs) {
-      const { result, tries, error } = await withRetries(retries, job.run);
-      const done = result.state !== "failed";
-      job.stored.state = result.state;
-      job.stored.attempts += tries;
-      job.stored.lastError = error;
-      job.stored.externalRef = done ? (result.ref ?? null) : job.stored.externalRef;
-      job.stored.data = done ? null : job.stored.data;
-      job.stored.updatedAt = new Date().toISOString();
-      await store.updateJob(job.stored.id, {
-        state: job.stored.state,
-        attempts: job.stored.attempts,
-        lastError: job.stored.lastError,
-        externalRef: job.stored.externalRef,
-        data: job.stored.data,
-        updatedAt: job.stored.updatedAt,
-      });
-      (job as Job & { note?: string }).note = result.note;
-    }
+    let next = 0;
+    const worker = async () => {
+      while (next < jobs.length) await runJob(store, jobs[next++]!);
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, jobs.length) }, worker));
+  }
+
+  async function runJob(store: Store, job: Job): Promise<void> {
+    const { result, tries, error } = await withRetries(retries, job.run);
+    const done = result.state !== "failed";
+    job.stored.state = result.state;
+    job.stored.attempts += tries;
+    job.stored.lastError = error;
+    job.stored.externalRef = done ? (result.ref ?? null) : job.stored.externalRef;
+    job.stored.data = done ? null : job.stored.data;
+    job.stored.updatedAt = new Date().toISOString();
+    await store.updateJob(job.stored.id, {
+      state: job.stored.state,
+      attempts: job.stored.attempts,
+      lastError: job.stored.lastError,
+      externalRef: job.stored.externalRef,
+      data: job.stored.data,
+      updatedAt: job.stored.updatedAt,
+    });
+    (job as Job & { note?: string }).note = result.note;
   }
 
   function finalPayload(payload: ReceiptPayload, jobs: (StoredJob & { note?: string })[]): ReceiptPayload {
