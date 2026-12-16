@@ -3,9 +3,9 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Column, DataSource, Entity, JoinColumn, ManyToOne, PrimaryColumn } from "typeorm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { defineSandprint, NeedsDecisionError } from "../src/index.js";
-import { migrationSql } from "../src/core/store.js";
 import { generateSigningKeys, verifyReceipt } from "../src/core/receipt.js";
+import { migrationSql } from "../src/core/store.js";
+import { defineSandprint, NeedsDecisionError } from "../src/index.js";
 import { analyzeTypeOrm, renderConfig, runInit } from "../src/init/index.js";
 import { link, typeormAdapter } from "../src/typeorm/index.js";
 
@@ -63,12 +63,24 @@ async function setup() {
   const ds = new DataSource({ type: "sqljs", entities, synchronize: true, logging: false });
   await ds.initialize();
   const users = ds.getRepository(AppUser);
-  await users.save([{ id: "u1", email: "abebe@example.com" }, { id: "u2", email: "sara@example.com" }]);
+  await users.save([
+    { id: "u1", email: "abebe@example.com" },
+    { id: "u2", email: "sara@example.com" },
+  ]);
   const u1 = { id: "u1" } as AppUser;
   const u2 = { id: "u2" } as AppUser;
-  await ds.getRepository(Session).save([{ id: "s1", user: u1 }, { id: "s2", user: u2 }]);
-  await ds.getRepository(Post).save([{ id: "p1", author: u1, title: "hi" }, { id: "p2", author: u2, title: "yo" }]);
-  await ds.getRepository(Comment).save([{ id: "c1", authorId: "u1", body: "nice" }, { id: "c2", authorId: "u2", body: "ok" }]);
+  await ds.getRepository(Session).save([
+    { id: "s1", user: u1 },
+    { id: "s2", user: u2 },
+  ]);
+  await ds.getRepository(Post).save([
+    { id: "p1", author: u1, title: "hi" },
+    { id: "p2", author: u2, title: "yo" },
+  ]);
+  await ds.getRepository(Comment).save([
+    { id: "c1", authorId: "u1", body: "nice" },
+    { id: "c2", authorId: "u2", body: "ok" },
+  ]);
   await ds.getRepository(Invoice).save([{ id: "i1", user: u1, phone: "0911", amount: 100 }]);
   await ds.getRepository(Workspace).save([{ id: "w1", owner: u1 }]);
   return ds;
@@ -106,7 +118,10 @@ describe("typeorm adapter", () => {
   let ds: DataSource;
   beforeEach(async () => {
     ds = await setup();
-    for (const statement of migrationSql("sqlite").split(";").filter((x) => x.trim())) await ds.query(statement);
+    for (const statement of migrationSql("sqlite")
+      .split(";")
+      .filter((x) => x.trim()))
+      await ds.query(statement);
   });
 
   function build(workspace: "delete" | "needs_decision" | "transfer" = "delete") {

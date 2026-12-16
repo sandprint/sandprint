@@ -8,17 +8,21 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 
 ### Added
 
-- Issue and pull request templates, a Code of Conduct and this changelog.
-- Biome for linting and formatting, test coverage and an OpenSSF Scorecard check in CI.
-- `preview` shows who the user is (`user.show`), plain names for each kind of data (`label`), why rows are kept, which fields are cleared, how many files go, and rows that block the erase. It returns a token that confirms the erase for 15 minutes.
+- `preview` shows who the user is (`user.show`), plain names for each kind of data (`label`), why rows are kept, which fields are cleared, how many files go, and rows that block the erase. It returns a token that confirms the erase for 15 minutes. No token is given while anything is blocked.
+- `ConfirmationError` with the codes `missing`, `invalid`, `user`, `expired` and `rules`. Nothing changes when the token is refused.
+- `erase(userId, { confirm: "skip" })` for jobs that can't use a preview. The signed receipt then has `skippedPreview: true`. Rows that need a decision still stop it. The better-auth plugin and the CLI refuse `skip`.
 - better-auth: `GET /api/auth/sandprint/preview` shows the signed-in user what will happen to their data, in plain words, with the token.
 - CLI: `npx sandprint preview <user id>` and `npx sandprint erase <user id>`. `erase` shows the preview and asks you to type the user id, or takes `--confirm <token>` when there is no terminal.
 - Receipts record `previewedAt`, when the confirmed preview was made.
+- Issue and pull request templates, a Code of Conduct and this changelog.
+- Biome for linting and formatting, test coverage and an OpenSSF Scorecard check in CI.
 
 ### Changed
 
-- **Breaking:** `erase(userId, { confirm })` needs the token from `preview`. If the token is missing, for another user, older than 15 minutes or made before your rules changed, `erase` throws `ConfirmationError` and changes nothing. A repeat call for an erased user still returns the first receipt. `replay` needs no token.
-- **Breaking:** better-auth: `POST /delete-user` and `POST /admin/remove-user` need the token in the `x-sandprint-confirm` header. Email confirmation and the anonymous plugin work as before.
+- **Breaking:** `erase(userId, { confirm })` needs the token from `preview`. If the token is missing, for another user or older than 15 minutes, `erase` throws `ConfirmationError` and changes nothing. The same happens when your rules changed since the preview: actions, links, order, keys, the user rule, storage or services. `replay` needs no token.
+- **Breaking:** better-auth: `POST /delete-user` and `POST /admin/remove-user` need the token in the `x-sandprint-confirm` header. Without it the request fails with 403, and no deletion email is sent. The email link and the anonymous plugin work as before.
+- Calling `erase` again for a user who is already erased returns the first receipt, even after the token expired.
+- `preview` counts rows first and only reads rows for `transferOrDelete` and storage tables when the user has some. Tables are checked in parallel.
 - The demo shows the preview on its own page before asking for the password.
 
 ### Fixed

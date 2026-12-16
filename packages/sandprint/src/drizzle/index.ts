@@ -44,6 +44,12 @@ function isPath(link: DrizzleLink): link is DrizzlePath {
   return Array.isArray((link as DrizzlePath).sandprintPath);
 }
 
+function describeLink(link: DrizzleLink): string {
+  if (isKeyed(link)) return describeLink(link.sandprintKeyed.base);
+  const columns = isPath(link) ? link.sandprintPath : [link];
+  return columns.map((c) => `${getTableName(tableOfColumn(c))}.${c.name}`).join(" > ");
+}
+
 function isKeyed(link: DrizzleLink): link is DrizzleKeyed {
   return Boolean((link as DrizzleKeyed).sandprintKeyed);
 }
@@ -214,6 +220,7 @@ export function drizzleAdapter(input: DrizzleLike): DbAdapter<DrizzleLink> {
   const db = input as unknown as DrizzleDb;
   return {
     ...makeTx(db),
+    describe: describeLink,
     transaction: (fn) => db.transaction((tx) => fn(makeTx(tx))),
   };
 }

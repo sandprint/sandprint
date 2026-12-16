@@ -1,19 +1,18 @@
 import { PGlite } from "@electric-sql/pglite";
 import { sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/pglite";
 import { pgTable, text } from "drizzle-orm/pg-core";
+import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it, vi } from "vitest";
-import { defineConnector, defineSandprint } from "../src/index.js";
 import { generateSigningKeys, verifyReceipt } from "../src/core/receipt.js";
 import { migrationSql, StoreMissingError } from "../src/core/store.js";
-import { drizzleAdapter } from "../src/drizzle/index.js";
 import type { StorageTarget } from "../src/core/types.js";
+import { drizzleAdapter } from "../src/drizzle/index.js";
+import { defineConnector, defineSandprint } from "../src/index.js";
 
 const users = pgTable("users", { id: text("id").primaryKey(), email: text("email"), avatarId: text("avatar_id"), crmId: text("crm_id") });
 const sessions = pgTable("sessions", { id: text("id").primaryKey(), userId: text("user_id").references(() => users.id) });
 const avatars = pgTable("avatars", { id: text("id").primaryKey(), path: text("path") });
 const workspaces = pgTable("workspaces", { id: text("id").primaryKey(), ownerId: text("owner_id").references(() => users.id), name: text("name") });
-const members = pgTable("members", { workspaceId: text("workspace_id"), userId: text("user_id"), role: text("role") });
 
 const keys = generateSigningKeys();
 
@@ -60,9 +59,9 @@ function build(db: unknown, options: Options = {}) {
         link: workspaces.ownerId,
         action: "transferOrDelete",
         resolve: async ({ row, userId, db: tx }) => {
-          const rows = (await (tx as { execute(q: unknown): Promise<{ rows: { user_id: string; role: string }[] }> }).execute(
-            sqlMembers(String(row.id), userId),
-          )).rows;
+          const rows = (
+            await (tx as { execute(q: unknown): Promise<{ rows: { user_id: string; role: string }[] }> }).execute(sqlMembers(String(row.id), userId))
+          ).rows;
           const admin = rows.find((m) => m.role === "admin");
           if (admin) return { transferTo: admin.user_id };
           if (rows.length === 0) return "delete";
@@ -231,18 +230,86 @@ describe("confirm before erase", () => {
     expect((await client.query("select count(*)::int as n from sandprint_receipts")).rows[0]).toEqual({ n: 0 });
   });
 
-  it("returns the first receipt for an erased user, even after the token expired", async () => {
+  it("refuses an old token when a link, the order or the user rule changed", async () => {
+    const { client, db } = await setup();
+    const sandprint = build(db, { stuck: "delete" });
+    const { token } = await sandprint.preview("u1");
+    const { config } = sandprint;
+    const changes = [
+      { ...config, tables: { ...config.tables, sessions: { ...config.tables.sessions!, link: sessions.id } } },
+      { ...config, tables: { ...config.tables, sessions: { ...config.tables.sessions!, after: ["workspaces"] } } },
+      { ...config, user: { ...config.user, clear: ["avatarId"] } },
+    ];
+    for (const changed of changes) {
+      await expect(defineSandprint(changed).erase("u1", { confirm: token })).rejects.toMatchObject({ code: "rules" });
+    }
+    expect((await client.query("select count(*)::int as n from users")).rows[0]).toEqual({ n: 3 });
+    expect(await defineSandprint({ ...config }).erase("u1", { confirm: token })).toMatchObject({ verified: true });
+  });
+
+  it("erases without a preview when asked to skip, and says so in the signed receipt", async () => {
+    const { client, db } = await setup();
+    const receipt = await build(db, { stuck: "delete" }).erase("u1", { confirm: "skip", reason: "nightly cleanup" });
+    expect(receipt).toMatchObject({ skippedPreview: true, reason: "nightly cleanup", verified: true });
+    expect(receipt.previewedAt).toBeUndefined();
+    expect(verifyReceipt(receipt, keys.publicKey)).toBe(true);
+    expect(verifyReceipt({ ...receipt, skippedPreview: undefined }, keys.publicKey)).toBe(false);
+    expect((await client.query("select count(*)::int as n from users where id = 'u1'")).rows[0]).toEqual({ n: 0 });
+  });
+
+  it("still stops on rows that need a decision when the preview is skipped", async () => {
+    const { client, db } = await setup();
+    await expect(build(db).erase("u1", { confirm: "skip" })).rejects.toThrow(/decision/i);
+    expect((await client.query("select count(*)::int as n from users")).rows[0]).toEqual({ n: 3 });
+    expect((await client.query("select count(*)::int as n from sandprint_receipts")).rows[0]).toEqual({ n: 0 });
+  });
+
+  it("does not mark a confirmed erase as skipped", async () => {
+    const { db } = await setup();
+    const sandprint = build(db, { stuck: "delete" });
+    const { token } = await sandprint.preview("u1");
+    expect((await sandprint.erase("u1", { confirm: token })).skippedPreview).toBeUndefined();
+  });
+
+  it("returns the first receipt on a retry after the token expired", async () => {
     const { db } = await setup();
     const sandprint = build(db, { stuck: "delete" });
     const { token } = await sandprint.preview("u1");
     const first = await sandprint.erase("u1", { confirm: token });
+
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.now() + 16 * 60_000);
+    vi.setSystemTime(Date.now() + 60 * 60_000);
     try {
+      expect(await sandprint.erase("u1", { confirm: token })).toEqual(first);
       expect(await sandprint.erase("u1", { confirm: null })).toEqual(first);
     } finally {
       vi.useRealTimers();
     }
+    await expect(sandprint.preview("u1")).rejects.toThrow(/no user/i);
+  });
+
+  it("does not load rows or run resolve for tables where the user has none", async () => {
+    const { db } = await setup();
+    let calls = 0;
+    const base = build(db, { stuck: "delete" });
+    const workspacesRule = base.config.tables.workspaces as { resolve: (input: unknown) => Promise<unknown> };
+    const counted = defineSandprint({
+      ...base.config,
+      tables: {
+        ...base.config.tables,
+        workspaces: {
+          ...base.config.tables.workspaces!,
+          resolve: (input: never) => {
+            calls++;
+            return workspacesRule.resolve(input);
+          },
+        } as never,
+      },
+    });
+    const plan = await counted.preview("u3");
+    expect(plan.tables.find((t) => t.table === "workspaces")).toEqual({ table: "workspaces", action: "transferOrDelete", rows: 0 });
+    expect(calls).toBe(0);
+    expect(plan.token).not.toBeNull();
   });
 
   it("gives no token when a row needs a decision", async () => {
@@ -311,4 +378,3 @@ describe("user.clear", () => {
     expect(() => config({}, [1 as unknown as string])).toThrow(/user.clear/);
   });
 });
-

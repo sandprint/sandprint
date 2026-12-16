@@ -1,6 +1,10 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
   "files": {
     "includes": [
       "**",
@@ -22,41 +26,48 @@
     "lineWidth": 160
   },
   "javascript": {
-    "formatter": { "quoteStyle": "double", "semicolons": "always", "trailingCommas": "all" }
+    "formatter": {
+      "quoteStyle": "double",
+      "semicolons": "always",
+      "trailingCommas": "all"
+    }
   },
   "linter": {
     "enabled": true,
     "rules": {
       "preset": "recommended",
-      "style": { "noNonNullAssertion": "off" }
+      "style": {
+        "noNonNullAssertion": "off"
+      }
     }
   },
-  "assist": { "actions": { "source": { "organizeImports": "on" } } },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
   "overrides": [
     {
       "includes": ["packages/sandprint/src/drizzle/index.ts"],
-      "linter": { "rules": { "suspicious": { "noExplicitAny": "off" } } }
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noExplicitAny": "off"
+          }
+        }
+      }
     },
     {
       "includes": ["examples/demo/app/database/page.tsx"],
-      "linter": { "rules": { "suspicious": { "noArrayIndexKey": "off" } } }
-    },
-    {
-      "includes": [
-        "packages/sandprint/src/core/receipt.ts",
-        "packages/sandprint/src/core/sandprint.ts",
-        "packages/sandprint/src/core/types.ts",
-        "packages/sandprint/src/index.ts",
-        "packages/sandprint/src/better-auth/**",
-        "packages/sandprint/test/better-auth.test.ts",
-        "packages/sandprint/test/drizzle.test.ts",
-        "packages/sandprint/test/engine.test.ts",
-        "packages/sandprint/test/path.test.ts",
-        "packages/sandprint/test/typeorm.test.ts"
-      ],
-      "formatter": { "enabled": false },
-      "linter": { "enabled": false },
-      "assist": { "enabled": false }
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noArrayIndexKey": "off"
+          }
+        }
+      }
     }
   ]
 }

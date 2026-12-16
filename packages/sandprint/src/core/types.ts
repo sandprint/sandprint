@@ -22,6 +22,7 @@ export interface DbTx<L> {
 
 export interface DbAdapter<L> extends DbTx<L> {
   transaction<T>(fn: (tx: DbTx<L>) => Promise<T>): Promise<T>;
+  describe?(link: L): string;
   connect?(): Promise<void>;
   close?(): Promise<void>;
 }
@@ -163,6 +164,7 @@ export interface ReceiptPayload {
   userHash: string;
   createdAt: string;
   previewedAt?: string;
+  skippedPreview?: true;
   reason?: string;
   tables: { table: string; action: Action | "transferred"; rows: number; reason?: string; stripped?: string[] }[];
   services: { name: string; state: ServiceState; ref?: string; note?: string }[];
@@ -176,7 +178,7 @@ export interface Receipt extends ReceiptPayload {
 
 export interface EraseOptions {
   reason?: string;
-  confirm: string | null;
+  confirm: string | null | "skip";
 }
 
 export interface ReceiptStatus {

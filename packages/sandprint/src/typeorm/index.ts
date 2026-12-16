@@ -27,6 +27,18 @@ export function path(...steps: TypeOrmLink[]): TypeOrmPath {
   return { sandprintPath: steps };
 }
 
+function entityName(entity: EntityTarget<ObjectLiteral>): string {
+  if (typeof entity === "string") return entity;
+  const named = entity as { name?: string; options?: { name?: string } };
+  return named.options?.name ?? named.name ?? "entity";
+}
+
+function describeLink(l: TypeOrmRuleLink): string {
+  if ("sandprintKeyed" in l) return describeLink(l.sandprintKeyed.base);
+  const steps = "sandprintPath" in l ? l.sandprintPath : [l];
+  return steps.map((s) => `${entityName(s.entity)}.${s.column}`).join(" > ");
+}
+
 function isPath(l: TypeOrmRuleLink): l is TypeOrmPath {
   return Array.isArray((l as TypeOrmPath).sandprintPath);
 }
@@ -167,6 +179,7 @@ function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
 export function typeormAdapter(dataSource: DataSource): DbAdapter<TypeOrmRuleLink> {
   return {
     ...makeTx(dataSource.manager),
+    describe: describeLink,
     transaction: (fn) => dataSource.transaction((manager) => fn(makeTx(manager))),
     async connect() {
       if (!dataSource.isInitialized) await dataSource.initialize();
