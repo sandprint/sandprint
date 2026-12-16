@@ -24,7 +24,7 @@ In this repository, its issues, pull requests and discussions, on the docs site,
 
 ## Reporting
 
-Report a problem privately to the maintainer, [elayneh](https://github.com/elayneh), through GitHub. You can also use GitHub's **Report content** option on any comment. Reports are kept private.
+Email the maintainer at [belaynehgetachewu@gmail.com](mailto:belaynehgetachewu@gmail.com). You can also use GitHub's **Report content** option on any comment. Reports are kept private.
 
 ## What happens next
 
