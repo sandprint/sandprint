@@ -1,6 +1,10 @@
+import { CONFIRM_MINUTES, checkConfirm, rulesOf } from "./confirm.js";
+import { ConfigError, NeedsDecisionError, ReceiptNotFoundError, UserNotFoundError, VerificationError } from "./errors.js";
 import { orderTables } from "./graph.js";
-import { type ConfirmClaims, fingerprint, hashUserId, newReceiptId, readConfirm, signConfirm, signReceipt } from "./receipt.js";
+import { hashUserId, newReceiptId, signConfirm, signReceipt } from "./receipt.js";
+import { withRetries } from "./retry.js";
 import { noStore, StoreMissingError } from "./store.js";
+import { summarize } from "./summary.js";
 import type {
   Connector,
   ConnectorContext,
@@ -21,54 +25,12 @@ import type {
   StoredJob,
   TableRule,
 } from "./types.js";
+import { validate } from "./validate.js";
+
+export { checkConfirm } from "./confirm.js";
+export { ConfigError, ConfirmationError, NeedsDecisionError, ReceiptNotFoundError, UserNotFoundError, VerificationError } from "./errors.js";
 
 export const VERSION = "0.0.10";
-
-export class UserNotFoundError extends Error {
-  constructor(userId: string) {
-    super(`Sandprint: no user found with id "${userId}"`);
-    this.name = "UserNotFoundError";
-  }
-}
-
-export class NeedsDecisionError extends Error {
-  constructor(
-    public readonly table: string,
-    public readonly row?: Row,
-  ) {
-    super(`Sandprint: a row in table "${table}" needs a decision. Other members exist but none can take over. Nothing was changed.`);
-    this.name = "NeedsDecisionError";
-  }
-}
-
-export class VerificationError extends Error {
-  constructor(public readonly leftovers: { table: string; rows: number }[]) {
-    super(`Sandprint: rows still linked to the user after erase: ${leftovers.map((l) => `${l.table} (${l.rows})`).join(", ")}. Nothing was changed.`);
-    this.name = "VerificationError";
-  }
-}
-
-export class ReceiptNotFoundError extends Error {
-  constructor(id: string) {
-    super(`Sandprint: no receipt with id "${id}"`);
-    this.name = "ReceiptNotFoundError";
-  }
-}
-
-const CONFIRM_MESSAGES = {
-  missing: "erase needs the token from preview()",
-  invalid: "the confirmation token is not valid",
-  user: "the confirmation token is for another user",
-  expired: "the confirmation token expired. Run preview again",
-  rules: "the rules changed since the preview. Run preview again",
-} as const;
-
-export class ConfirmationError extends Error {
-  constructor(public readonly code: keyof typeof CONFIRM_MESSAGES) {
-    super(`Sandprint: ${CONFIRM_MESSAGES[code]}. Nothing was changed.`);
-    this.name = "ConfirmationError";
-  }
-}
 
 export interface ReplayResult {
   userHash: string;
@@ -94,119 +56,6 @@ function chunks<T>(items: T[]): T[][] {
   const parts: T[][] = [];
   for (let i = 0; i < items.length; i += CHUNK) parts.push(items.slice(i, i + CHUNK));
   return parts;
-}
-
-async function withRetries(attempts: number, run: () => Promise<ServiceResult>): Promise<{ result: ServiceResult; tries: number; error: string | null }> {
-  let lastError: unknown;
-  for (let i = 0; i < attempts; i++) {
-    try {
-      return { result: await run(), tries: i + 1, error: null };
-    } catch (error) {
-      lastError = error;
-      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 2 ** i * 200));
-    }
-  }
-  const message = lastError instanceof Error ? lastError.message : String(lastError);
-  return { result: { state: "failed", note: message }, tries: attempts, error: message };
-}
-
-function details(t: PlanItem): string {
-  const parts = [
-    t.transfer !== undefined ? `${t.transfer} transfer, ${t.delete} delete` : "",
-    t.files !== undefined ? `${t.files} files` : "",
-    t.reason ?? "",
-    t.cleared?.length ? `clears ${t.cleared.join(", ")}` : "",
-  ].filter(Boolean);
-  return parts.length > 0 ? `  ${parts.join(". ")}` : "";
-}
-
-function summarize(plan: Omit<Plan, "summary">): string {
-  const width = Math.max(5, ...plan.tables.map((t) => t.table.length), ...plan.services.map((s) => s.name.length));
-  const lines = [
-    `User: ${Object.entries(plan.user)
-      .map(([k, v]) => `${k} ${String(v)}`)
-      .join(", ")}`,
-  ];
-  lines.push(...plan.tables.map((t) => `${t.table.padEnd(width)}  ${String(t.rows).padStart(6)} rows  ${t.action}${details(t)}`));
-  for (const s of plan.services) {
-    lines.push(`${s.name.padEnd(width)}  ${s.id ? "found".padStart(11) : "not linked".padStart(11)}  erase`);
-  }
-  for (const b of plan.blocked) lines.push(`Blocked: ${b.rows} ${b.table} ${b.rows === 1 ? "row needs" : "rows need"} a decision first`);
-  return lines.join("\n");
-}
-
-export class ConfigError extends Error {
-  constructor(message: string) {
-    super(`Sandprint config: ${message}`);
-    this.name = "ConfigError";
-  }
-}
-
-const ACTIONS = new Set(["delete", "anonymize", "keep", "transferOrDelete"]);
-
-function validate<L>(config: SandprintConfig<L>): void {
-  if (!config.receipts?.privateKey) throw new ConfigError("receipts.privateKey is missing. Create one with `npx sandprint keygen`");
-  if (!config.receipts?.salt) throw new ConfigError("receipts.salt is missing");
-  if (config.user.clear !== undefined && (!Array.isArray(config.user.clear) || config.user.clear.some((c) => typeof c !== "string"))) {
-    throw new ConfigError("user.clear must list column names of the user row");
-  }
-  if (config.concurrency !== undefined && !(Number.isInteger(config.concurrency) && config.concurrency >= 1)) {
-    throw new ConfigError("concurrency must be a whole number, 1 or more");
-  }
-  for (const [name, rule] of Object.entries(config.tables) as [
-    string,
-    { action: string; reason?: string; fields?: object; resolve?: unknown; link?: unknown; from?: unknown },
-  ][]) {
-    if (!ACTIONS.has(rule.action)) {
-      throw new ConfigError(`table "${name}" has action "${rule.action}". Choose delete, anonymize, keep or transferOrDelete`);
-    }
-    if (rule.link === undefined || rule.link === null) throw new ConfigError(`table "${name}" has no link`);
-    if (rule.action === "keep" && !rule.reason) throw new ConfigError(`table "${name}" is kept but has no reason`);
-    if (rule.action === "anonymize" && (!rule.fields || Object.keys(rule.fields).length === 0)) {
-      throw new ConfigError(`table "${name}" is anonymized but has no fields`);
-    }
-    if (rule.action === "transferOrDelete" && typeof rule.resolve !== "function") {
-      throw new ConfigError(`table "${name}" needs a resolve() function`);
-    }
-    if (rule.from !== undefined && (typeof rule.from !== "string" || rule.action === "transferOrDelete")) {
-      throw new ConfigError(`table "${name}" has from, which must name a field of the user row and cannot be used with transferOrDelete`);
-    }
-  }
-}
-
-const CONFIRM_MINUTES = 15;
-
-function rulesOf<L>(config: SandprintConfig<L>): string {
-  const describe = (link: L) => config.db.describe?.(link) ?? null;
-  const tables = Object.fromEntries(
-    Object.entries(config.tables).map(([name, rule]) => [
-      name,
-      {
-        link: describe(rule.link),
-        action: rule.action,
-        from: rule.from,
-        after: rule.after,
-        key: rule.action === "transferOrDelete" ? rule.key : undefined,
-        reason: rule.action === "keep" ? rule.reason : undefined,
-        strip: rule.action === "keep" ? rule.strip : undefined,
-        fields: rule.action === "anonymize" ? Object.keys(rule.fields) : undefined,
-        keepLink: rule.action === "keep" || rule.action === "anonymize" ? rule.keepLink : undefined,
-        storage: rule.action === "delete" ? rule.storage?.name : undefined,
-      },
-    ]),
-  );
-  const user = { link: describe(config.user.link), clear: config.user.clear };
-  return fingerprint({ user, tables, services: (config.services ?? []).map((s) => s.name) });
-}
-
-export function checkConfirm<L>(config: SandprintConfig<L>, userId: string, token: string | null): ConfirmClaims {
-  if (!token) throw new ConfirmationError("missing");
-  const claims = readConfirm(token, config.receipts.privateKey);
-  if (!claims) throw new ConfirmationError("invalid");
-  if (claims.userHash !== hashUserId(userId, config.receipts.salt)) throw new ConfirmationError("user");
-  if (Date.parse(claims.expiresAt) <= Date.now()) throw new ConfirmationError("expired");
-  if (claims.rules !== rulesOf(config)) throw new ConfirmationError("rules");
-  return claims;
 }
 
 export const CHECK_MODE = Symbol.for("sandprint.check");
