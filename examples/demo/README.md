@@ -12,7 +12,7 @@ Open http://localhost:3000, then:
 1. Make two accounts, for example in a normal and a private window.
 2. In each, add a note, a wall post, a file and an invoice.
 3. Click **Download my data** to see the export.
-4. Delete one account with its password.
+4. Click **Delete my account**. Check what will happen to each kind of data, then confirm with your password.
 
 You land on the receipt page. Open **Database** to see what changed:
 

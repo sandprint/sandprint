@@ -3,7 +3,8 @@
 Delete a user's data from your whole app with one call: every table, every file, every outside service. You get a signed receipt as proof.
 
 ```ts
-const receipt = await sandprint.erase(userId);
+const plan = await sandprint.preview(userId);
+const receipt = await sandprint.erase(userId, { confirm: plan.token });
 ```
 
 Works with **Drizzle**, **Prisma** and **TypeORM**, on Postgres, MySQL and SQLite.
@@ -75,10 +76,10 @@ import { sandprint } from "./sandprint.config";
 const plan = await sandprint.preview(testUserId);
 console.log(plan.summary);
 
-const receipt = await sandprint.erase(testUserId);
+const receipt = await sandprint.erase(testUserId, { confirm: plan.token });
 ```
 
-`preview` changes nothing. It shows what `erase` will do.
+`preview` changes nothing. It shows what `erase` will do, and gives the token `erase` needs. The token is for this user only and works for 15 minutes.
 
 ## Rules
 
@@ -218,14 +219,14 @@ tables: {
 ## Everyday use
 
 ```ts
-await sandprint.preview(userId);   // what would happen, changes nothing
-await sandprint.erase(userId);     // erase and get a signed receipt
-await sandprint.export(userId);    // all of the user's data as JSON
-await sandprint.status(receiptId); // where each outside service stands
-await sandprint.resume();          // retry services that failed or were down
+await sandprint.preview(userId);                  // what would happen and a token, changes nothing
+await sandprint.erase(userId, { confirm: token }); // erase and get a signed receipt
+await sandprint.export(userId);                   // all of the user's data as JSON
+await sandprint.status(receiptId);                // where each outside service stands
+await sandprint.resume();                         // retry services that failed or were down
 ```
 
-Calling `erase` twice for the same user is safe. The second call returns the first receipt.
+Calling `erase` twice for the same user is safe. The second call returns the first receipt, without needing a new token.
 
 If a service like Stripe is down, the erase still finishes and its job is marked `failed`. Run `npx sandprint resume` later, for example once a day.
 
@@ -249,7 +250,8 @@ Then create Sandprint's tables with better-auth's own tool, `npx auth migrate`, 
 
 What you get:
 
-- When a user deletes their account, or an admin removes a user, Sandprint erases everything first. The response includes `sandprint.receiptId`.
+- `GET /api/auth/sandprint/preview` shows the signed-in user what will happen to their data, in plain words, with a token.
+- When a user deletes their account, or an admin removes a user, Sandprint erases everything first. These requests need the token in the `x-sandprint-confirm` header. The response includes `sandprint.receiptId`.
 - If a shared row needs a decision, the delete stops with a 409 error and nothing is changed.
 - `POST /api/auth/sandprint/export` returns the signed-in user's data as a JSON file.
 - `GET /api/auth/sandprint/status?id=<receipt id>` shows where each outside service stands. It works after the account is gone, and holds no personal data.
@@ -261,6 +263,9 @@ import { createAuthClient } from "better-auth/client";
 import { sandprintClient } from "sandprint/better-auth/client";
 
 const authClient = createAuthClient({ plugins: [sandprintClient()] });
+
+const { data: plan } = await authClient.sandprint.preview();
+if (plan?.token) await authClient.deleteUser({ password, fetchOptions: { headers: { "x-sandprint-confirm": plan.token } } });
 
 const { data } = await authClient.sandprint.export();
 const status = await authClient.sandprint.status({ query: { id: receiptId } });
@@ -340,6 +345,8 @@ Throw on errors. Sandprint retries and records the result.
 | `npx sandprint migrate` | Print the SQL or Prisma models for Sandprint's tables |
 | `npx sandprint keygen` | Create the keys that sign receipts |
 | `npx sandprint verify <receipt.json> --key <public.pem>` | Check a receipt was not changed |
+| `npx sandprint preview <user id>` | Show what erase would do, and its token |
+| `npx sandprint erase <user id>` | Erase a selected user's data after you type the user id |
 | `npx sandprint status <receipt id>` | Show where each service stands |
 | `npx sandprint resume` | Retry services that failed |
 | `npx sandprint erased` | Print the list of erased users |

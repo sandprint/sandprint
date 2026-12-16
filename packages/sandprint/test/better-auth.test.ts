@@ -6,7 +6,7 @@ import { admin } from "better-auth/plugins";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { boolean, integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { migrationSql } from "../src/core/store.js";
 import { defineSandprint } from "../src/index.js";
 import { sandprint, sandprintSchema } from "../src/better-auth/index.js";
@@ -73,7 +73,7 @@ const seats = pgTable("seats", {
   userId: text("user_id").notNull().references(() => user.id),
 });
 
-async function setup() {
+async function setup(sent?: string[]) {
   const client = new PGlite();
   await client.exec(`
     create table "user" (id text primary key, name text not null, email text not null unique, email_verified boolean not null, image text,
@@ -107,7 +107,7 @@ async function setup() {
     tables: {
       session: { link: session.userId, action: "delete" },
       account: { link: account.userId, action: "delete" },
-      notes: { link: notes.ownerId, action: "delete" },
+      notes: { link: notes.ownerId, action: "delete", label: "Notes" },
       seats: { link: seats.userId, action: "delete" },
       boards: {
         link: boards.ownerId,
@@ -127,7 +127,7 @@ async function setup() {
     baseURL: "http://localhost:3000",
     database: betterAuthDrizzle(db, { provider: "pg" }),
     emailAndPassword: { enabled: true },
-    user: { deleteUser: { enabled: true } },
+    user: { deleteUser: { enabled: true, ...(sent && { sendDeleteAccountVerification: async ({ token }: { token: string }) => void sent.push(token) }) } },
     plugins: [admin(), sandprint(sp, { onReceipt: (r) => void erased.push(r.id) })],
   });
 
@@ -138,7 +138,13 @@ async function setup() {
     return { id: res.response.user.id, headers: new Headers({ cookie }) };
   }
   const count = async (sql: string) => Number((await client.query<{ n: number }>(sql)).rows[0]!.n);
-  return { auth, client, signUp, count, erased };
+  return { auth, client, signUp, count, erased, sp };
+}
+
+function confirmed(headers: Headers, token: string | null) {
+  const withToken = new Headers(headers);
+  withToken.set("x-sandprint-confirm", token ?? "");
+  return withToken;
 }
 
 describe("better-auth plugin", () => {
@@ -151,7 +157,8 @@ describe("better-auth plugin", () => {
     const exported = (await auth.api.sandprintExport({ headers: alice.headers })) as { tables: Record<string, unknown[]> };
     expect(exported.tables.notes).toHaveLength(2);
 
-    const result = (await auth.api.deleteUser({ body: { password: "a-long-password-123" }, headers: alice.headers })) as {
+    const { token } = await auth.api.sandprintPreview({ headers: alice.headers });
+    const result = (await auth.api.deleteUser({ body: { password: "a-long-password-123" }, headers: confirmed(alice.headers, token) })) as {
       success: boolean;
       sandprint?: { receiptId: string };
     };
@@ -170,10 +177,11 @@ describe("better-auth plugin", () => {
   });
 
   it("also erases when an admin removes a user", async () => {
-    const { auth, signUp, count, erased } = await setup();
+    const { auth, signUp, count, erased, sp } = await setup();
     const boss = await signUp("boss@example.com", "admin");
     const carol = await signUp("carol@example.com");
-    const result = (await auth.api.removeUser({ body: { userId: carol.id }, headers: boss.headers })) as { sandprint?: { receiptId: string } };
+    const { token } = await sp.preview(carol.id);
+    const result = (await auth.api.removeUser({ body: { userId: carol.id }, headers: confirmed(boss.headers, token) })) as { sandprint?: { receiptId: string } };
     expect(result.sandprint?.receiptId).toBe(erased[0]);
     expect(await count(`select count(*)::int as n from "user" where id = '${carol.id}'`)).toBe(0);
     expect(await count(`select count(*)::int as n from sandprint_erased`)).toBe(1);
@@ -183,12 +191,92 @@ describe("better-auth plugin", () => {
     const { auth, client, signUp, count } = await setup();
     const dawit = await signUp("dawit@example.com");
     const eden = await signUp("eden@example.com");
+    const { token } = await auth.api.sandprintPreview({ headers: dawit.headers });
     await client.exec(`insert into boards (owner_id) values ('${dawit.id}'); insert into seats (board_id, user_id) values (1, '${dawit.id}'), (1, '${eden.id}')`);
 
-    await expect(auth.api.deleteUser({ body: { password: "a-long-password-123" }, headers: dawit.headers })).rejects.toMatchObject({ statusCode: 409 });
+    await expect(auth.api.deleteUser({ body: { password: "a-long-password-123" }, headers: confirmed(dawit.headers, token) })).rejects.toMatchObject({ statusCode: 409 });
     expect(await count(`select count(*)::int as n from "user" where id = '${dawit.id}'`)).toBe(1);
     expect(await count(`select count(*)::int as n from session where user_id = '${dawit.id}'`)).toBe(1);
     expect(await count(`select count(*)::int as n from sandprint_receipts`)).toBe(0);
+  });
+
+  it("shows the signed-in user a plain preview, and refuses to delete without its token", async () => {
+    const { auth, client, signUp, count } = await setup();
+    const alice = await signUp("alice@example.com");
+    await client.exec(`insert into notes (owner_id, body) values ('${alice.id}', 'a'), ('${alice.id}', 'b')`);
+
+    const preview = await auth.api.sandprintPreview({ headers: alice.headers });
+    expect(preview).toMatchObject({
+      items: [
+        { label: "Other account data", action: "delete", rows: 3 },
+        { label: "Notes", action: "delete", rows: 2 },
+      ],
+      services: [],
+      blocked: [],
+      token: expect.any(String),
+    });
+    expect(JSON.stringify(preview)).not.toContain(alice.id);
+    expect(JSON.stringify(preview)).not.toContain('"table"');
+
+    await expect(auth.api.deleteUser({ body: { password: "a-long-password-123" }, headers: alice.headers })).rejects.toMatchObject({ statusCode: 403 });
+    expect(await count(`select count(*)::int as n from "user" where id = '${alice.id}'`)).toBe(1);
+    expect(await count(`select count(*)::int as n from notes`)).toBe(2);
+  });
+
+  it("needs a token for that user when an admin removes a user", async () => {
+    const { auth, signUp, count, sp } = await setup();
+    const boss = await signUp("boss@example.com", "admin");
+    const carol = await signUp("carol@example.com");
+    const dan = await signUp("dan@example.com");
+    const { token } = await sp.preview(dan.id);
+
+    await expect(auth.api.removeUser({ body: { userId: carol.id }, headers: boss.headers })).rejects.toMatchObject({ statusCode: 403 });
+    await expect(auth.api.removeUser({ body: { userId: carol.id }, headers: confirmed(boss.headers, token) })).rejects.toMatchObject({ statusCode: 403 });
+    expect(await count(`select count(*)::int as n from "user" where id = '${carol.id}'`)).toBe(1);
+  });
+
+  it("asks for the token before sending the deletion email, then erases from the email link", async () => {
+    const sent: string[] = [];
+    const { auth, signUp, count, erased } = await setup(sent);
+    const alice = await signUp("alice@example.com");
+
+    await expect(auth.api.deleteUser({ body: {}, headers: alice.headers })).rejects.toMatchObject({ statusCode: 403 });
+    expect(sent).toEqual([]);
+
+    const { token } = await auth.api.sandprintPreview({ headers: alice.headers });
+    expect(await auth.api.deleteUser({ body: {}, headers: confirmed(alice.headers, token) })).toMatchObject({ message: "Verification email sent" });
+    const result = await auth.api.deleteUserCallback({ query: { token: sent[0]! }, headers: alice.headers });
+    expect(result).toMatchObject({ success: true, sandprint: { receiptId: erased[0] } });
+    expect(await count(`select count(*)::int as n from "user" where id = '${alice.id}'`)).toBe(0);
+  });
+
+  it("erases when a custom page sends better-auth's email token, after the preview token expired", async () => {
+    const sent: string[] = [];
+    const { auth, signUp, count, erased } = await setup(sent);
+    const alice = await signUp("alice@example.com");
+    const { token } = await auth.api.sandprintPreview({ headers: alice.headers });
+    await auth.api.deleteUser({ body: {}, headers: confirmed(alice.headers, token) });
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 16 * 60_000);
+    try {
+      const result = await auth.api.deleteUser({ body: { token: sent[0]! }, headers: alice.headers });
+      expect(result).toMatchObject({ success: true, sandprint: { receiptId: erased[0] } });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await count(`select count(*)::int as n from "user" where id = '${alice.id}'`)).toBe(0);
+  });
+
+  it("still erases when better-auth deletes a user outside these endpoints, like the anonymous plugin does", async () => {
+    const { auth, client, signUp, count, erased } = await setup();
+    const guest = await signUp("guest@example.com");
+    await client.exec(`insert into notes (owner_id, body) values ('${guest.id}', 'a')`);
+
+    await (await auth.$context).internalAdapter.deleteUser(guest.id);
+    expect(await count(`select count(*)::int as n from "user" where id = '${guest.id}'`)).toBe(0);
+    expect(await count(`select count(*)::int as n from notes`)).toBe(0);
+    expect(erased).toHaveLength(1);
   });
 
   it("needs a signed-in user to export", async () => {

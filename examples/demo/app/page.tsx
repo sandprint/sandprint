@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import * as t from "@/schema";
 import { currentUser } from "@/session";
-import { addFile, addInvoice, addNote, addPost, deleteAccount, signIn, signOut, signUp } from "./actions";
+import { addFile, addInvoice, addNote, addPost, signIn, signOut, signUp } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -121,14 +121,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
         <p>
           <a className="button" href="/export">
             Download my data
+          </a>{" "}
+          <a className="button danger" href="/delete">
+            Delete my account
           </a>
         </p>
-        <form action={deleteAccount}>
-          <input name="password" type="password" placeholder="Your password" required />
-          <button type="submit" className="danger">
-            Delete my account
-          </button>
-        </form>
       </section>
     </>
   );

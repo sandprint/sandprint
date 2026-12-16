@@ -21,8 +21,8 @@ async function signedIn() {
   return user;
 }
 
-function fail(message: string): never {
-  redirect(`/?error=${encodeURIComponent(message)}`);
+function fail(message: string, page = "/"): never {
+  redirect(`${page}?error=${encodeURIComponent(message)}`);
 }
 
 export async function signUp(form: FormData) {
@@ -83,12 +83,14 @@ export async function deleteAccount(form: FormData) {
   await signedIn();
   let receiptId: string | undefined;
   try {
-    const result = (await auth.api.deleteUser({ body: { password: field(form, "password") }, headers: await headers() })) as {
+    const confirmed = new Headers(await headers());
+    confirmed.set("x-sandprint-confirm", field(form, "token"));
+    const result = (await auth.api.deleteUser({ body: { password: field(form, "password") }, headers: confirmed })) as {
       sandprint?: { receiptId: string };
     };
     receiptId = result.sandprint?.receiptId;
   } catch (error) {
-    fail(error instanceof Error ? error.message : "Could not delete the account");
+    fail(error instanceof Error ? error.message : "Could not delete the account", "/delete");
   }
   redirect(receiptId ? `/receipt/${receiptId}` : "/");
 }

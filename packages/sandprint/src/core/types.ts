@@ -70,6 +70,7 @@ interface BaseRule<L> {
   link: L;
   after?: string[];
   from?: string;
+  label?: string;
 }
 
 export interface DeleteRule<L> extends BaseRule<L> {
@@ -120,7 +121,7 @@ export interface Connector {
 
 export interface SandprintConfig<L> {
   db: DbAdapter<L>;
-  user: { link: L; clear?: string[] };
+  user: { link: L; clear?: string[]; show?: string[] };
   tables: Record<string, TableRule<L>>;
   services?: Connector[];
   receipts: {
@@ -137,13 +138,23 @@ export interface SandprintConfig<L> {
 
 export interface PlanItem {
   table: string;
+  label?: string;
   action: Action;
   rows: number;
+  reason?: string;
+  cleared?: string[];
+  files?: number;
+  transfer?: number;
+  delete?: number;
 }
 
 export interface Plan {
+  user: Row;
   tables: PlanItem[];
   services: { name: string; id: string | null }[];
+  blocked: { table: string; rows: number }[];
+  token: string | null;
+  expiresAt: string | null;
   summary: string;
 }
 
@@ -151,6 +162,7 @@ export interface ReceiptPayload {
   id: string;
   userHash: string;
   createdAt: string;
+  previewedAt?: string;
   reason?: string;
   tables: { table: string; action: Action | "transferred"; rows: number; reason?: string; stripped?: string[] }[];
   services: { name: string; state: ServiceState; ref?: string; note?: string }[];
@@ -164,6 +176,7 @@ export interface Receipt extends ReceiptPayload {
 
 export interface EraseOptions {
   reason?: string;
+  confirm: string | null;
 }
 
 export interface ReceiptStatus {

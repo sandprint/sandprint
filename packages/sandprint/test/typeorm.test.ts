@@ -139,7 +139,7 @@ describe("typeorm adapter", () => {
   });
 
   it("erases one user and leaves the other", async () => {
-    const receipt = await build().erase("u1");
+    const receipt = await build().erase("u1", { confirm: (await build().preview("u1")).token });
     expect(await ds.getRepository(AppUser).count()).toBe(1);
     expect(await ds.getRepository(Session).count()).toBe(1);
     expect(await ds.getRepository(Post).count()).toBe(1);
@@ -152,16 +152,18 @@ describe("typeorm adapter", () => {
 
   it("transfers a row to another user and saves the receipt once", async () => {
     const sandprint = build("transfer");
-    const receipt = await sandprint.erase("u1");
+    const { token } = await sandprint.preview("u1");
+    const receipt = await sandprint.erase("u1", { confirm: token });
     const workspace = await ds.getRepository(Workspace).findOne({ where: { id: "w1" }, relations: { owner: true } });
     expect(workspace?.owner?.id).toBe("u2");
     expect(receipt.tables).toContainEqual({ table: "workspaces", action: "transferred", rows: 1 });
-    expect(await sandprint.erase("u1")).toEqual(receipt);
+    expect(await sandprint.erase("u1", { confirm: token })).toEqual(receipt);
     expect((await sandprint.status(receipt.id)).done).toBe(true);
   });
 
   it("rolls back on needs_decision", async () => {
-    await expect(build("needs_decision").erase("u1")).rejects.toThrow(NeedsDecisionError);
+    const { token } = await build().preview("u1");
+    await expect(build("needs_decision").erase("u1", { confirm: token })).rejects.toThrow(NeedsDecisionError);
     expect(await ds.getRepository(AppUser).count()).toBe(2);
     expect(await ds.getRepository(Session).count()).toBe(2);
   });

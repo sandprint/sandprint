@@ -1,5 +1,5 @@
 import { orderTables } from "./graph.js";
-import { hashUserId, newReceiptId, signReceipt } from "./receipt.js";
+import { type ConfirmClaims, fingerprint, hashUserId, newReceiptId, readConfirm, signConfirm, signReceipt } from "./receipt.js";
 import { noStore, StoreMissingError } from "./store.js";
 import type {
   Connector,
@@ -9,6 +9,7 @@ import type {
   ExportResult,
   JobState,
   Plan,
+  PlanItem,
   Receipt,
   ReceiptPayload,
   ReceiptStatus,
@@ -54,6 +55,21 @@ export class ReceiptNotFoundError extends Error {
   }
 }
 
+const CONFIRM_MESSAGES = {
+  missing: "erase needs the token from preview()",
+  invalid: "the confirmation token is not valid",
+  user: "the confirmation token is for another user",
+  expired: "the confirmation token expired. Run preview again",
+  rules: "the rules changed since the preview. Run preview again",
+} as const;
+
+export class ConfirmationError extends Error {
+  constructor(public readonly code: keyof typeof CONFIRM_MESSAGES) {
+    super(`Sandprint: ${CONFIRM_MESSAGES[code]}. Nothing was changed.`);
+    this.name = "ConfirmationError";
+  }
+}
+
 export interface ReplayResult {
   userHash: string;
   tables: ReceiptPayload["tables"];
@@ -62,7 +78,7 @@ export interface ReplayResult {
 export interface Sandprint {
   readonly config: SandprintConfig<unknown>;
   preview(userId: string | number): Promise<Plan>;
-  erase(userId: string | number, options?: EraseOptions): Promise<Receipt>;
+  erase(userId: string | number, options: EraseOptions): Promise<Receipt>;
   export(userId: string | number): Promise<ExportResult>;
   status(receiptId: string): Promise<ReceiptStatus>;
   resume(): Promise<ReceiptStatus[]>;
@@ -86,12 +102,24 @@ async function withRetries(attempts: number, run: () => Promise<ServiceResult>):
   return { result: { state: "failed", note: message }, tries: attempts, error: message };
 }
 
+function details(t: PlanItem): string {
+  const parts = [
+    t.transfer !== undefined ? `${t.transfer} transfer, ${t.delete} delete` : "",
+    t.files !== undefined ? `${t.files} files` : "",
+    t.reason ?? "",
+    t.cleared?.length ? `clears ${t.cleared.join(", ")}` : "",
+  ].filter(Boolean);
+  return parts.length > 0 ? `  ${parts.join(". ")}` : "";
+}
+
 function summarize(plan: Omit<Plan, "summary">): string {
   const width = Math.max(5, ...plan.tables.map((t) => t.table.length), ...plan.services.map((s) => s.name.length));
-  const lines = plan.tables.map((t) => `${t.table.padEnd(width)}  ${String(t.rows).padStart(6)} rows  ${t.action}`);
+  const lines = [`User: ${Object.entries(plan.user).map(([k, v]) => `${k} ${String(v)}`).join(", ")}`];
+  lines.push(...plan.tables.map((t) => `${t.table.padEnd(width)}  ${String(t.rows).padStart(6)} rows  ${t.action}${details(t)}`));
   for (const s of plan.services) {
     lines.push(`${s.name.padEnd(width)}  ${s.id ? "found".padStart(11) : "not linked".padStart(11)}  erase`);
   }
+  for (const b of plan.blocked) lines.push(`Blocked: ${b.rows} ${b.table} ${b.rows === 1 ? "row needs" : "rows need"} a decision first`);
   return lines.join("\n");
 }
 
@@ -126,6 +154,36 @@ function validate<L>(config: SandprintConfig<L>): void {
       throw new ConfigError(`table "${name}" has from, which must name a field of the user row and cannot be used with transferOrDelete`);
     }
   }
+}
+
+const CONFIRM_MINUTES = 15;
+
+function rulesOf<L>(config: SandprintConfig<L>): string {
+  const tables = Object.fromEntries(
+    Object.entries(config.tables).map(([name, rule]) => [
+      name,
+      {
+        action: rule.action,
+        from: rule.from,
+        reason: rule.action === "keep" ? rule.reason : undefined,
+        strip: rule.action === "keep" ? rule.strip : undefined,
+        fields: rule.action === "anonymize" ? Object.keys(rule.fields) : undefined,
+        keepLink: rule.action === "keep" || rule.action === "anonymize" ? rule.keepLink : undefined,
+        storage: rule.action === "delete" ? rule.storage?.name : undefined,
+      },
+    ]),
+  );
+  return fingerprint({ tables, services: (config.services ?? []).map((s) => s.name) });
+}
+
+export function checkConfirm<L>(config: SandprintConfig<L>, userId: string, token: string | null): ConfirmClaims {
+  if (!token) throw new ConfirmationError("missing");
+  const claims = readConfirm(token, config.receipts.privateKey);
+  if (!claims) throw new ConfirmationError("invalid");
+  if (claims.userHash !== hashUserId(userId, config.receipts.salt)) throw new ConfirmationError("user");
+  if (Date.parse(claims.expiresAt) <= Date.now()) throw new ConfirmationError("expired");
+  if (claims.rules !== rulesOf(config)) throw new ConfirmationError("rules");
+  return claims;
 }
 
 export const CHECK_MODE = Symbol.for("sandprint.check");
@@ -167,15 +225,41 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
   async function preview(id: string | number): Promise<Plan> {
     const userId = String(id);
     const userRow = await loadUser(db, userId);
-    const planTables = [];
+    const planTables: PlanItem[] = [];
+    const blocked: Plan["blocked"] = [];
     for (const table of [...before, ...owned]) {
       const rule = tables[table]!;
       const value = target(table, userId, userRow);
-      planTables.push({ table, action: rule.action, rows: value === null ? 0 : await db.count(rule.link, value) });
+      const item: PlanItem = { table, label: rule.label, action: rule.action, rows: 0 };
+      if (rule.action === "keep") Object.assign(item, { reason: rule.reason, cleared: rule.strip });
+      if (rule.action === "anonymize") item.cleared = Object.keys(rule.fields);
+      if (value !== null && rule.action === "transferOrDelete") {
+        const rows = await db.select(rule.link, value);
+        const outcomes = [];
+        for (const row of rows) outcomes.push(await rule.resolve({ row, userId, db: db.raw }));
+        const stuck = outcomes.filter((o) => o === "needs_decision").length;
+        Object.assign(item, { rows: rows.length, transfer: outcomes.filter((o) => typeof o === "object").length, delete: outcomes.filter((o) => o === "delete").length });
+        if (stuck > 0) blocked.push({ table, rows: stuck });
+      } else if (value !== null && rule.action === "delete" && rule.storage) {
+        const rows = await db.select(rule.link, value);
+        Object.assign(item, { rows: rows.length, files: rule.storage.keys(rows).length });
+      } else if (value !== null) {
+        item.rows = await db.count(rule.link, value);
+      }
+      planTables.push(item);
     }
-    planTables.push({ table: "user", action: "delete" as const, rows: 1 });
-    const planServices = services.map((s) => ({ name: s.name, id: s.identify(userRow) ?? null }));
-    const plan = { tables: planTables, services: planServices };
+    planTables.push({ table: "user", action: "delete", rows: 1 });
+    const now = Date.now();
+    const expiresAt = blocked.length === 0 ? new Date(now + CONFIRM_MINUTES * 60_000).toISOString() : null;
+    const claims = { userHash: hashUserId(userId, config.receipts.salt), rules: rulesOf(config), createdAt: new Date(now).toISOString() };
+    const plan = {
+      user: { id: userId, ...Object.fromEntries((user.show ?? []).map((c) => [c, userRow[c]])) },
+      tables: planTables,
+      services: services.map((s) => ({ name: s.name, id: s.identify(userRow) ?? null })),
+      blocked,
+      token: expiresAt && signConfirm({ ...claims, expiresAt }, config.receipts.privateKey),
+      expiresAt,
+    };
     return { ...plan, summary: summarize(plan) };
   }
 
@@ -297,7 +381,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     return { ...payload, services: [...unchanged, ...fromJobs] };
   }
 
-  async function eraseDatabase(userId: string, receiptId: string, record: boolean, options: EraseOptions) {
+  async function eraseDatabase(userId: string, receiptId: string, record: boolean, options: Pick<ReceiptPayload, "reason" | "previewedAt">) {
     return db.transaction(async (tx) => {
       const store = storeOf(tx);
       const userRow = await loadUser(tx, userId);
@@ -339,6 +423,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
         id: receiptId,
         userHash,
         createdAt: new Date().toISOString(),
+        previewedAt: options.previewedAt,
         reason: options.reason,
         tables: results,
         services: [...notLinked, ...jobs.map((j) => ({ name: j.stored.target, state: "pending" as const }))],
@@ -355,14 +440,15 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     });
   }
 
-  async function erase(id: string | number, options: EraseOptions = {}): Promise<Receipt> {
+  async function erase(id: string | number, options: EraseOptions = { confirm: null }): Promise<Receipt> {
     const userId = String(id);
     const userHash = hashUserId(userId, config.receipts.salt);
     const store = storeOf(db);
     const existing = await store.findReceiptByUser(userHash);
     if (existing) return JSON.parse(existing.receipt) as Receipt;
 
-    const { payload, jobs } = await eraseDatabase(userId, newReceiptId(), true, options);
+    const claims = checkConfirm(config, userId, options.confirm);
+    const { payload, jobs } = await eraseDatabase(userId, newReceiptId(), true, { reason: options.reason, previewedAt: claims.createdAt });
     await runJobs(store, jobs);
     const receipt = signReceipt(finalPayload(payload, jobs.map((j) => ({ ...j.stored, note: (j as Job & { note?: string }).note }))), config.receipts.privateKey);
     await store.updateReceipt(receipt.id, JSON.stringify(receipt));

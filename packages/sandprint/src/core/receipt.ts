@@ -30,6 +30,32 @@ export function verifyReceipt(receipt: Receipt, publicKeyPem: string): boolean {
   return verify(null, Buffer.from(canonical(payload)), createPublicKey(publicKeyPem), Buffer.from(signature, "base64"));
 }
 
+export function fingerprint(value: unknown): string {
+  return createHash("sha256").update(canonical(value)).digest("hex");
+}
+
+const CONFIRM_PREFIX = "sandprint confirm\n";
+
+export interface ConfirmClaims {
+  userHash: string;
+  rules: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export function signConfirm(claims: ConfirmClaims, privateKeyPem: string): string {
+  const body = canonical(claims);
+  const signature = sign(null, Buffer.from(CONFIRM_PREFIX + body), createPrivateKey(privateKeyPem));
+  return `${Buffer.from(body).toString("base64url")}.${signature.toString("base64url")}`;
+}
+
+export function readConfirm(token: string, privateKeyPem: string): ConfirmClaims | null {
+  const [body = "", signature = ""] = token.split(".");
+  const text = Buffer.from(body, "base64url").toString();
+  if (!verify(null, Buffer.from(CONFIRM_PREFIX + text), createPublicKey(privateKeyPem), Buffer.from(signature, "base64url"))) return null;
+  return JSON.parse(text) as ConfirmClaims;
+}
+
 export function generateSigningKeys(): { privateKey: string; publicKey: string } {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   return {
