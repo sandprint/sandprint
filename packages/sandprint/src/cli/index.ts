@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { generateSigningKeys, verifyReceipt } from "../core/receipt.js";
+import { VERSION } from "../core/sandprint.js";
 import type { Receipt } from "../core/types.js";
 import { analysisJson, runInit, summary } from "../init/run.js";
 
@@ -44,6 +45,10 @@ Commands
     --services                    Also call outside services again
   preview, erase, status, resume, erased and replay load your config, so the signing key must be in the environment.
     --config <path>               Default: sandprint.config.ts
+
+Options
+  -v, --version                   Print the version
+  -h, --help                      Print this help
 `;
 
 async function main(): Promise<number> {
@@ -70,9 +75,15 @@ async function main(): Promise<number> {
       json: { type: "boolean" },
       force: { type: "boolean" },
       help: { type: "boolean", short: "h" },
+      version: { type: "boolean", short: "v" },
     },
   });
   const [command, arg] = positionals;
+
+  if (values.version) {
+    console.log(VERSION);
+    return 0;
+  }
 
   if (!command || values.help) {
     console.log(HELP);
