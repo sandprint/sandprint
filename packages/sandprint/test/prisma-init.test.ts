@@ -2,10 +2,10 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { compare } from "../src/check/index.js";
-import { analyzePrisma, prismaModel, parsePrisma } from "../src/init/prisma.js";
-import { renderConfig, runInit } from "../src/init/index.js";
-import { link } from "../src/prisma/index.js";
 import type { SandprintConfig } from "../src/core/types.js";
+import { renderConfig, runInit } from "../src/init/index.js";
+import { analyzePrisma, parsePrisma, prismaModel } from "../src/init/prisma.js";
+import { link } from "../src/prisma/index.js";
 
 const schema = `
 datasource db {
@@ -81,7 +81,11 @@ describe("prisma schema reader", () => {
     expect(table("Person").columns.find((c) => c.key === "id")?.primary).toBe(true);
     expect(table("Person").columns.find((c) => c.key === "isAdmin")?.boolean).toBe(true);
     expect(table("Person").columns.map((c) => c.key)).not.toContain("chats");
-    expect(table("Vote").columns.filter((c) => c.primary).map((c) => c.key)).toEqual(["messageId", "voterRef"]);
+    expect(
+      table("Vote")
+        .columns.filter((c) => c.primary)
+        .map((c) => c.key),
+    ).toEqual(["messageId", "voterRef"]);
   });
 
   it("reads relations with their delete rule, name and uniqueness", () => {
@@ -132,7 +136,12 @@ describe("prisma adapter ids", () => {
   it("passes number ids to Int fields, also through relations", async () => {
     const { prismaAdapter, link: plink } = await import("../src/prisma/index.js");
     const calls: unknown[] = [];
-    const delegate = { count: async (args: unknown) => (calls.push(args), 0) };
+    const delegate = {
+      count: async (args: unknown) => {
+        calls.push(args);
+        return 0;
+      },
+    };
     const client = {
       vote: delegate,
       session: delegate,

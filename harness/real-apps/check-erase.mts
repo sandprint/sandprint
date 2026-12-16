@@ -20,12 +20,30 @@ try {
   const beforeB = snapshot(url, [userB, emailB]);
 
   const plan = await sandprint.preview(userA);
-  console.log("preview:", plan.tables.filter((t) => t.rows > 0).map((t) => `${t.table}=${t.rows}`).join(" "));
+  console.log(
+    "preview:",
+    plan.tables
+      .filter((t) => t.rows > 0)
+      .map((t) => `${t.table}=${t.rows}`)
+      .join(" "),
+  );
   const exported = await sandprint.export(userB);
-  console.log("export B:", Object.entries(exported.tables).filter(([, r]) => r.length > 0).map(([t, r]) => `${t}=${r.length}`).join(" "));
+  console.log(
+    "export B:",
+    Object.entries(exported.tables)
+      .filter(([, r]) => r.length > 0)
+      .map(([t, r]) => `${t}=${r.length}`)
+      .join(" "),
+  );
 
   const receipt = await sandprint.erase(userA, { reason: "harness" });
-  console.log("receipt:", receipt.tables.filter((t) => t.rows > 0).map((t) => `${t.table}=${t.rows}`).join(" "));
+  console.log(
+    "receipt:",
+    receipt.tables
+      .filter((t) => t.rows > 0)
+      .map((t) => `${t.table}=${t.rows}`)
+      .join(" "),
+  );
   console.log("verified:", receipt.verified, "signature:", verifyReceipt(receipt, keys.publicKey));
 
   const result = compare({ before, afterA: snapshot(url, [userA, emailA]), afterB: snapshot(url, [userB, emailB]), beforeB, kept });

@@ -23,6 +23,7 @@ packages/sandprint/test/.tmp-check
 packages/sandprint/test/.tmp-prisma
 packages/sandprint/README.md
 packages/sandprint/LICENSE
+packages/sandprint/CHANGELOG.md
 
 .claude/
 CLAUDE.md

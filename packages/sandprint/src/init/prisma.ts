@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
-import { analyzeModel, type Analysis, type AnalyzeOptions, type ModelTable, type OnDelete } from "./model.js";
+import { type Analysis, type AnalyzeOptions, analyzeModel, type ModelTable, type OnDelete } from "./model.js";
 
 interface PrismaField {
   name: string;
@@ -74,7 +74,12 @@ function argument(attributes: string, name: string): string | undefined {
 
 function list(args: string, key: string): string[] {
   const match = new RegExp(`${key}\\s*:\\s*\\[([^\\]]*)\\]`).exec(args);
-  return match ? match[1]!.split(",").map((s) => s.trim().replace(/\(.*$/, "")).filter(Boolean) : [];
+  return match
+    ? match[1]!
+        .split(",")
+        .map((s) => s.trim().replace(/\(.*$/, ""))
+        .filter(Boolean)
+    : [];
 }
 
 function mapped(args: string | undefined): string | undefined {
@@ -154,7 +159,8 @@ function fromConfig(cwd: string): string | undefined {
 }
 
 export function findPrismaSchema(cwd: string, explicit?: string[]): string | null {
-  const isPrisma = (p: string) => existsSync(p) && (extname(p) === ".prisma" || (statSync(p).isDirectory() && readdirSync(p).some((f) => f.endsWith(".prisma"))));
+  const isPrisma = (p: string) =>
+    existsSync(p) && (extname(p) === ".prisma" || (statSync(p).isDirectory() && readdirSync(p).some((f) => f.endsWith(".prisma"))));
   if (explicit?.length) {
     const path = resolve(cwd, explicit[0]!);
     return isPrisma(path) ? path : null;

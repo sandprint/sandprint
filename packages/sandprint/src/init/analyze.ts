@@ -1,8 +1,8 @@
-import { getTableColumns, getTableName, is, Table, type Column } from "drizzle-orm";
-import { getTableConfig as mysqlConfig, MySqlTable } from "drizzle-orm/mysql-core";
-import { getTableConfig as pgConfig, PgTable } from "drizzle-orm/pg-core";
-import { getTableConfig as sqliteConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
-import { analyzeModel, type Analysis, type AnalyzeOptions, type ModelTable, type OnDelete } from "./model.js";
+import { type Column, getTableColumns, getTableName, is, Table } from "drizzle-orm";
+import { MySqlTable, getTableConfig as mysqlConfig } from "drizzle-orm/mysql-core";
+import { PgTable, getTableConfig as pgConfig } from "drizzle-orm/pg-core";
+import { SQLiteTable, getTableConfig as sqliteConfig } from "drizzle-orm/sqlite-core";
+import { type Analysis, type AnalyzeOptions, analyzeModel, type ModelTable, type OnDelete } from "./model.js";
 
 export type { Analysis, AnalyzedTable, AnalyzeOptions, SuggestedAction } from "./model.js";
 
@@ -49,7 +49,13 @@ export function drizzleModel(sources: SchemaSource[]): ModelTable[] {
           source: index,
           ref: exportName,
           dbName: getTableName(value),
-          columns: Object.entries(columns).map(([key, c]) => ({ key, dbName: c.name, primary: c.primary || composite.has(c.name), boolean: c.dataType === "boolean", notNull: c.notNull })),
+          columns: Object.entries(columns).map(([key, c]) => ({
+            key,
+            dbName: c.name,
+            primary: c.primary || composite.has(c.name),
+            boolean: c.dataType === "boolean",
+            notNull: c.notNull,
+          })),
           foreignKeys: [],
         },
       });
@@ -64,7 +70,13 @@ export function drizzleModel(sources: SchemaSource[]): ModelTable[] {
       if (target && key && column) {
         const foreign = ref.foreignColumns?.[0];
         const targetKey = foreign ? Object.entries(target.columns).find(([, c]) => c === foreign || c.name === foreign.name)?.[0] : undefined;
-        entry.model.foreignKeys.push({ columnKey: key, targetKey, target: target.model, onDelete: ref.onDelete, unique: column.isUnique || (column.primary && ref.columns.length === 1) });
+        entry.model.foreignKeys.push({
+          columnKey: key,
+          targetKey,
+          target: target.model,
+          onDelete: ref.onDelete,
+          unique: column.isUnique || (column.primary && ref.columns.length === 1),
+        });
       }
     }
   }

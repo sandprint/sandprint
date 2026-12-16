@@ -1,10 +1,9 @@
-import { and, count, eq, getTableColumns, getTableName, inArray, is, sql, Column, SQL, Table } from "drizzle-orm";
-import { getTableConfig as mysqlConfig, MySqlDialect, MySqlTable } from "drizzle-orm/mysql-core";
-import { getTableConfig as pgConfig, PgDialect, PgTable } from "drizzle-orm/pg-core";
-import { getTableConfig as sqliteConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
-import { sqlStore, type Dialect, type RunSql } from "../core/store.js";
+import { and, type Column, count, eq, getTableColumns, getTableName, inArray, is, type SQL, sql, Table } from "drizzle-orm";
+import { MySqlDialect, MySqlTable, getTableConfig as mysqlConfig } from "drizzle-orm/mysql-core";
+import { PgDialect, PgTable, getTableConfig as pgConfig } from "drizzle-orm/pg-core";
+import { SQLiteTable, getTableConfig as sqliteConfig } from "drizzle-orm/sqlite-core";
+import { type Dialect, type RunSql, sqlStore } from "../core/store.js";
 import type { DbAdapter, DbTx, Row } from "../core/types.js";
-
 
 type Query = PromiseLike<unknown> & {
   from(table: Table): Query;
@@ -81,7 +80,11 @@ function primaryColumns(table: Table): Column[] {
 
 function referenced(from: Column, to: Table): Column {
   const fk = foreignKeys(tableOfColumn(from)).find(
-    (f) => f.columns[0] && (f.columns[0] === from || f.columns[0].name === from.name) && f.foreignColumns[0] && getTableName(tableOfColumn(f.foreignColumns[0])) === getTableName(to),
+    (f) =>
+      f.columns[0] &&
+      (f.columns[0] === from || f.columns[0].name === from.name) &&
+      f.foreignColumns[0] &&
+      getTableName(tableOfColumn(f.foreignColumns[0])) === getTableName(to),
   );
   if (fk) {
     const target = fk.foreignColumns[0]!;
@@ -140,7 +143,10 @@ function makeTx(db: DrizzleDb): DbTx<DrizzleLink> {
     let inner: SQL = eq(steps[steps.length - 1]!, userId);
     for (let i = steps.length - 2; i >= 0; i--) {
       const target = tableOfColumn(steps[i + 1]!);
-      const sub = db.select({ value: referenced(steps[i]!, target) }).from(target).where(inner);
+      const sub = db
+        .select({ value: referenced(steps[i]!, target) })
+        .from(target)
+        .where(inner);
       inner = inArray(steps[i]!, sub as never);
     }
     return inner;

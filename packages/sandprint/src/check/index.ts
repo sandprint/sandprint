@@ -95,7 +95,10 @@ function target(step: unknown): Target | null {
 
 function lineOf(text: string, key: string): number | undefined {
   const lines = text.split("\n");
-  const start = Math.max(0, lines.findIndex((l) => /^\s*tables\s*:/.test(l)));
+  const start = Math.max(
+    0,
+    lines.findIndex((l) => /^\s*tables\s*:/.test(l)),
+  );
   const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const pattern = new RegExp(`^\\s*(["'\`]?)${escaped}\\1\\s*:`);
   const index = lines.findIndex((l, i) => i >= start && pattern.test(l));
@@ -133,7 +136,11 @@ export function compare(config: SandprintConfig<unknown>, analysis: Analysis, te
     const add = (message: string, table = key, column?: string) => issues.push({ table, column, rule: key, message, line });
 
     if (!rule.action || !ACTIONS.has(rule.action)) {
-      add(rule.action === "decide" ? `rule "${key}" still says decide. Choose delete, anonymize or keep` : `rule "${key}" has action "${rule.action}". Choose delete, anonymize, keep or transferOrDelete`);
+      add(
+        rule.action === "decide"
+          ? `rule "${key}" still says decide. Choose delete, anonymize or keep`
+          : `rule "${key}" has action "${rule.action}". Choose delete, anonymize, keep or transferOrDelete`,
+      );
     }
     if (rule.action === "keep" && !rule.reason) add(`rule "${key}" keeps rows but has no reason`);
 
@@ -178,7 +185,9 @@ export function compare(config: SandprintConfig<unknown>, analysis: Analysis, te
     if (t.linkKind === "path") {
       const parent = t.via![0]!.dbName;
       if (deleting(parent) && t.linkOnDelete !== "cascade") {
-        add(`${t.dbName} rows belong to ${parent} rows, which are deleted, but ${t.dbName} has no rule. Add a path() rule, use ON DELETE CASCADE, or add "${t.dbName}" to check.ignore with a reason`);
+        add(
+          `${t.dbName} rows belong to ${parent} rows, which are deleted, but ${t.dbName} has no rule. Add a path() rule, use ON DELETE CASCADE, or add "${t.dbName}" to check.ignore with a reason`,
+        );
       }
       continue;
     }
@@ -192,19 +201,26 @@ export function compare(config: SandprintConfig<unknown>, analysis: Analysis, te
     const linked = analysis.tables.some((t) => t.dbName === table.dbName);
     for (const column of table.personal) {
       if (ignored(table.dbName, column)) continue;
-      const add = (message: string) => issues.push({ table: table.dbName, column, rule: found?.key, message, line: found ? lineOf(text, found.key) : undefined });
+      const add = (message: string) =>
+        issues.push({ table: table.dbName, column, rule: found?.key, message, line: found ? lineOf(text, found.key) : undefined });
       if (!found) {
         if (!linked) {
-          add(`${table.dbName}.${column} looks like personal data, but ${table.dbName} has no link to ${users}. Add a rule if it can hold a user's data, or add "${table.dbName}.${column}" to check.ignore with a reason`);
+          add(
+            `${table.dbName}.${column} looks like personal data, but ${table.dbName} has no link to ${users}. Add a rule if it can hold a user's data, or add "${table.dbName}.${column}" to check.ignore with a reason`,
+          );
         }
         continue;
       }
       const { rule } = found;
       if (rule.action === "anonymize" && !(column in (rule.fields ?? {}))) {
-        add(`${table.dbName}.${column} looks like personal data and stays after erase. Add it to fields, or add "${table.dbName}.${column}" to check.ignore with a reason`);
+        add(
+          `${table.dbName}.${column} looks like personal data and stays after erase. Add it to fields, or add "${table.dbName}.${column}" to check.ignore with a reason`,
+        );
       }
       if (rule.action === "keep" && !(rule.strip ?? []).includes(column)) {
-        add(`${table.dbName}.${column} looks like personal data and stays after erase. Add it to strip, or add "${table.dbName}.${column}" to check.ignore with a reason`);
+        add(
+          `${table.dbName}.${column} looks like personal data and stays after erase. Add it to strip, or add "${table.dbName}.${column}" to check.ignore with a reason`,
+        );
       }
     }
   }

@@ -1,0 +1,61 @@
+name: Bug report
+description: Something does not work as the docs say.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. If the bug can leave personal data behind or delete data that should stay, do not post it here. Report it privately instead: see SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Sandprint version
+      placeholder: "0.0.10"
+    validations:
+      required: true
+  - type: dropdown
+    id: orm
+    attributes:
+      label: ORM
+      options: [Drizzle, Prisma, TypeORM, Other]
+    validations:
+      required: true
+  - type: dropdown
+    id: database
+    attributes:
+      label: Database
+      options: [Postgres, MySQL, SQLite, Other]
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where it happens
+      multiple: true
+      options: [init, check, preview, erase, export, receipts, connectors, better-auth plugin, CLI, docs]
+  - type: input
+    id: node
+    attributes:
+      label: Node.js version
+      placeholder: "22.11.0"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Include the full error message if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: A small schema and config is the fastest way to get a fix. Remove any real personal data.
+      render: ts
+    validations:
+      required: true

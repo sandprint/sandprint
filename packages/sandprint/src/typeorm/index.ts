@@ -1,6 +1,6 @@
 import type { DataSource, EntityManager, EntityMetadata, EntityTarget, ObjectLiteral } from "typeorm";
 import type { ColumnMetadata } from "typeorm/metadata/ColumnMetadata.js";
-import { numbered, sqlStore, type RunSql } from "../core/store.js";
+import { numbered, type RunSql, sqlStore } from "../core/store.js";
 import type { DbAdapter, DbTx, Row } from "../core/types.js";
 
 export interface TypeOrmLink {
@@ -62,8 +62,8 @@ function runner(manager: EntityManager): RunSql {
 }
 
 function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
-  const escape = (name: string) => manager.connection.driver.escape(name);
-  const table = (meta: EntityMetadata) => meta.tablePath.split(".").map(escape).join(".");
+  const quote = (name: string) => manager.connection.driver.escape(name);
+  const table = (meta: EntityMetadata) => meta.tablePath.split(".").map(quote).join(".");
 
   function first(l: TypeOrmRuleLink): TypeOrmLink {
     if (isKeyed(l)) return first(l.sandprintKeyed.base);
@@ -83,7 +83,7 @@ function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
         const column = meta.findColumnWithPropertyPath(property);
         if (!column) throw new Error(`Sandprint: "${meta.name}.${property}" is not a column`);
         params[`sandprintKey${i}`] = value;
-        return `${prefix}${escape(column.databaseName)} = :sandprintKey${i}`;
+        return `${prefix}${quote(column.databaseName)} = :sandprintKey${i}`;
       });
       return { where: parts.join(" AND "), params };
     }
@@ -91,21 +91,21 @@ function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
     const resolved = steps.map((s) => resolve(manager, s));
     const last = resolved[resolved.length - 1]!;
     const params = { sandprintUserId: userId };
-    if (resolved.length === 1) return { where: `${prefix}${escape(last.column.databaseName)} = :sandprintUserId`, params };
-    let inner = `${escape(`sp${resolved.length - 1}`)}.${escape(last.column.databaseName)} = :sandprintUserId`;
+    if (resolved.length === 1) return { where: `${prefix}${quote(last.column.databaseName)} = :sandprintUserId`, params };
+    let inner = `${quote(`sp${resolved.length - 1}`)}.${quote(last.column.databaseName)} = :sandprintUserId`;
     for (let i = resolved.length - 2; i >= 0; i--) {
       const next = resolved[i + 1]!;
-      const alias = escape(`sp${i + 1}`);
+      const alias = quote(`sp${i + 1}`);
       const target = referenced(resolved[i]!.column, resolved[i]!.meta, next.meta);
-      const column = i === 0 ? `${prefix}${escape(resolved[0]!.column.databaseName)}` : `${escape(`sp${i}`)}.${escape(resolved[i]!.column.databaseName)}`;
-      inner = `${column} IN (SELECT ${alias}.${escape(target)} FROM ${table(next.meta)} ${alias} WHERE ${inner})`;
+      const column = i === 0 ? `${prefix}${quote(resolved[0]!.column.databaseName)}` : `${quote(`sp${i}`)}.${quote(resolved[i]!.column.databaseName)}`;
+      inner = `${column} IN (SELECT ${alias}.${quote(target)} FROM ${table(next.meta)} ${alias} WHERE ${inner})`;
     }
     return { where: inner, params };
   }
 
   async function count(l: TypeOrmRuleLink, userId: string): Promise<number> {
     const { meta } = resolve(manager, first(l));
-    const { where, params } = condition(l, `${escape("t")}.`, userId);
+    const { where, params } = condition(l, `${quote("t")}.`, userId);
     return manager.createQueryBuilder(meta.target, "t").where(where, params).getCount();
   }
 
@@ -115,7 +115,7 @@ function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
     count,
     async select(l, userId) {
       const { meta } = resolve(manager, first(l));
-      const { where, params } = condition(l, `${escape("t")}.`, userId);
+      const { where, params } = condition(l, `${quote("t")}.`, userId);
       const rows = await manager.createQueryBuilder(meta.target, "t").where(where, params).loadAllRelationIds().getMany();
       return rows.map((r) => ({ ...r }) as Row);
     },
@@ -155,7 +155,10 @@ function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
       const column = direct(l);
       if (!column) throw new Error("Sandprint: the user link must be a column");
       const { meta, column: meta2 } = resolve(manager, column);
-      const rows = (await manager.createQueryBuilder(meta.target, "t").select(`${escape("t")}.${escape(meta2.databaseName)}`, "value").getRawMany()) as { value: unknown }[];
+      const rows = (await manager
+        .createQueryBuilder(meta.target, "t")
+        .select(`${quote("t")}.${quote(meta2.databaseName)}`, "value")
+        .getRawMany()) as { value: unknown }[];
       return rows.map((r) => r.value);
     },
   };

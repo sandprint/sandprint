@@ -3,8 +3,8 @@ import { dirname, join, relative, resolve } from "node:path";
 import type { DataSource } from "typeorm";
 import { findSchemaPaths, importPath, loadModule, loadSchemas, toSources } from "./load.js";
 import type { Analysis } from "./model.js";
-import { renderConfig, reviewItems } from "./render.js";
 import { analyzePrisma, findPrismaSchema, readPrismaSchema } from "./prisma.js";
+import { renderConfig, reviewItems } from "./render.js";
 import { analyzeTypeOrm, findDataSourcePath, loadMetadatas, pickDataSource } from "./typeorm.js";
 
 export type Orm = "drizzle" | "typeorm" | "prisma";
@@ -40,11 +40,23 @@ function detectOrm(options: Pick<InitOptions, "cwd" | "orm" | "schema" | "dataSo
   if (DRIZZLE_CONFIGS.some((f) => existsSync(join(options.cwd, f)))) return "drizzle";
   if (findPrismaSchema(options.cwd)) return "prisma";
   if (findDataSourcePath(options.cwd)) return "typeorm";
-  throw new Error("Sandprint: no drizzle.config, Prisma schema or TypeORM data source found. Pass --schema <path> (Drizzle or Prisma) or --data-source <path> (TypeORM)");
+  throw new Error(
+    "Sandprint: no drizzle.config, Prisma schema or TypeORM data source found. Pass --schema <path> (Drizzle or Prisma) or --data-source <path> (TypeORM)",
+  );
 }
 
 const DB_FILES = ["db", "src/db", "lib/db", "src/lib/db", "server/db", "src/server/db", "app/db", "src/app/db", "utils/db", "src/utils/db"];
-const PRISMA_FILES = ["lib/prisma", "src/lib/prisma", "prisma/client", "src/prisma", "server/prisma", "src/server/prisma", "utils/prisma", "src/utils/prisma", ...DB_FILES];
+const PRISMA_FILES = [
+  "lib/prisma",
+  "src/lib/prisma",
+  "prisma/client",
+  "src/prisma",
+  "server/prisma",
+  "src/server/prisma",
+  "utils/prisma",
+  "src/utils/prisma",
+  ...DB_FILES,
+];
 const EXTENSIONS = [".ts", ".mts", ".js", ".mjs"];
 
 function findDbFile(cwd: string, candidates: string[]): string | undefined {
@@ -63,7 +75,9 @@ function dbImportFor(options: InitOptions, outFile: string, analysis: Analysis, 
   if (options.db) return importPath(outFile, resolve(options.cwd, options.db));
   const found = findDbFile(options.cwd, candidates);
   if (found) return importPath(outFile, found).replace(/\.(ts|mts|js|mjs)$/, "");
-  analysis.warnings.unshift("could not find the file that exports your database client. Fix the import at the top of the config, or run init again with --db <path>");
+  analysis.warnings.unshift(
+    "could not find the file that exports your database client. Fix the import at the top of the config, or run init again with --db <path>",
+  );
   return "./db";
 }
 
@@ -125,7 +139,10 @@ async function initDrizzle(options: InitOptions, outFile: string): Promise<{ ana
   const config = renderConfig(analysis, {
     orm: "drizzle",
     schemaImports: used.map((s) => sources[s]!.importPath),
-    dbImport: dbImportFor(options, outFile, analysis, [...new Set(paths.map((p) => relative(options.cwd, join(dirname(p), "db")).replace(/\\/g, "/"))), ...DB_FILES]),
+    dbImport: dbImportFor(options, outFile, analysis, [
+      ...new Set(paths.map((p) => relative(options.cwd, join(dirname(p), "db")).replace(/\\/g, "/"))),
+      ...DB_FILES,
+    ]),
     dbExport: options.dbExport,
   });
   return { analysis, config };

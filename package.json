@@ -9,9 +9,12 @@
     "dev": "pnpm -r --parallel dev",
     "clean": "pnpm -r clean",
     "reset": "pnpm -r clean && rm -rf node_modules packages/*/node_modules && pnpm install",
-    "test:watch": "pnpm --filter sandprint test:watch"
+    "test:watch": "pnpm --filter sandprint test:watch",
+    "lint": "biome ci .",
+    "format": "biome check --write ."
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
     "@types/node": "^24.19.4",
     "tsup": "^9.0.0",
     "typescript": "^6.0.3",
