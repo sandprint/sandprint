@@ -131,6 +131,7 @@ export interface SandprintConfig<L> {
     store?: boolean;
   };
   retries?: number;
+  concurrency?: number;
   fetch?: typeof fetch;
   check?: {
     ignore?: Record<string, string>;

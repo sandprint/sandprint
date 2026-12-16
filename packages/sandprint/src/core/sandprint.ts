@@ -150,6 +150,9 @@ function validate<L>(config: SandprintConfig<L>): void {
   if (config.user.clear !== undefined && (!Array.isArray(config.user.clear) || config.user.clear.some((c) => typeof c !== "string"))) {
     throw new ConfigError("user.clear must list column names of the user row");
   }
+  if (config.concurrency !== undefined && !(Number.isInteger(config.concurrency) && config.concurrency >= 1)) {
+    throw new ConfigError("concurrency must be a whole number, 1 or more");
+  }
   for (const [name, rule] of Object.entries(config.tables) as [
     string,
     { action: string; reason?: string; fields?: object; resolve?: unknown; link?: unknown; from?: unknown },
@@ -221,6 +224,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
   const before = order.filter((t) => tables[t]!.from === undefined);
   const owned = order.filter((t) => tables[t]!.from !== undefined);
   const retries = config.retries ?? 3;
+  const concurrency = config.concurrency ?? 4;
   const ctx: ConnectorContext = { fetch: config.fetch ?? globalThis.fetch };
   const useStore = config.receipts?.store !== false;
   const storeOf = (tx: DbTx<L>): Store => (useStore ? tx.store : noStore);
@@ -395,25 +399,31 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
   }
 
   async function runJobs(store: Store, jobs: Job[]): Promise<void> {
-    for (const job of jobs) {
-      const { result, tries, error } = await withRetries(retries, job.run);
-      const done = result.state !== "failed";
-      job.stored.state = result.state;
-      job.stored.attempts += tries;
-      job.stored.lastError = error;
-      job.stored.externalRef = done ? (result.ref ?? null) : job.stored.externalRef;
-      job.stored.data = done ? null : job.stored.data;
-      job.stored.updatedAt = new Date().toISOString();
-      await store.updateJob(job.stored.id, {
-        state: job.stored.state,
-        attempts: job.stored.attempts,
-        lastError: job.stored.lastError,
-        externalRef: job.stored.externalRef,
-        data: job.stored.data,
-        updatedAt: job.stored.updatedAt,
-      });
-      (job as Job & { note?: string }).note = result.note;
-    }
+    let next = 0;
+    const worker = async () => {
+      while (next < jobs.length) await runJob(store, jobs[next++]!);
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, jobs.length) }, worker));
+  }
+
+  async function runJob(store: Store, job: Job): Promise<void> {
+    const { result, tries, error } = await withRetries(retries, job.run);
+    const done = result.state !== "failed";
+    job.stored.state = result.state;
+    job.stored.attempts += tries;
+    job.stored.lastError = error;
+    job.stored.externalRef = done ? (result.ref ?? null) : job.stored.externalRef;
+    job.stored.data = done ? null : job.stored.data;
+    job.stored.updatedAt = new Date().toISOString();
+    await store.updateJob(job.stored.id, {
+      state: job.stored.state,
+      attempts: job.stored.attempts,
+      lastError: job.stored.lastError,
+      externalRef: job.stored.externalRef,
+      data: job.stored.data,
+      updatedAt: job.stored.updatedAt,
+    });
+    (job as Job & { note?: string }).note = result.note;
   }
 
   function finalPayload(payload: ReceiptPayload, jobs: (StoredJob & { note?: string })[]): ReceiptPayload {

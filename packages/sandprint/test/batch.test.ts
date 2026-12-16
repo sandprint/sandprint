@@ -8,7 +8,7 @@ import { generateSigningKeys } from "../src/core/receipt.js";
 import { migrationSql } from "../src/core/store.js";
 import type { DbAdapter, TransferOutcome } from "../src/core/types.js";
 import { drizzleAdapter } from "../src/drizzle/index.js";
-import { defineSandprint } from "../src/index.js";
+import { defineConnector, defineSandprint } from "../src/index.js";
 import { prismaAdapter, link as prismaLink } from "../src/prisma/index.js";
 import { typeormAdapter, link as typeormLink } from "../src/typeorm/index.js";
 
@@ -197,5 +197,64 @@ describe("prisma byKeys", () => {
 
   it("names the missing key field", async () => {
     await expect(adapter.transaction(async (tx) => tx.byKeys(projects, [{ id: 1 }, { name: "x" }]))).rejects.toThrow(/no "id"/);
+  });
+});
+
+describe("outside services at the same time", () => {
+  async function run(concurrency?: number) {
+    const client = new PGlite();
+    await client.exec("create table users (id text primary key); insert into users values ('u1');");
+    await client.exec(migrationSql("postgres"));
+    let active = 0;
+    let most = 0;
+    const services = Array.from({ length: 6 }, (_, i) =>
+      defineConnector({
+        name: `service${i}`,
+        identify: (u) => String(u.id),
+        erase: async () => {
+          active++;
+          most = Math.max(most, active);
+          await new Promise((done) => setTimeout(done, 20 + (5 - i) * 5));
+          active--;
+          return i === 2 ? { state: "failed", note: "down" } : { state: "confirmed", ref: `ref${i}` };
+        },
+      }),
+    );
+    const sandprint = defineSandprint({
+      db: drizzleAdapter(drizzle(client)),
+      user: { link: users.id },
+      tables: {},
+      services,
+      concurrency,
+      retries: 1,
+      receipts: { privateKey: keys.privateKey, salt: "batch" },
+    });
+    const receipt = await sandprint.erase("u1", { confirm: "skip" });
+    return { receipt, most };
+  }
+
+  it("runs 4 at a time by default and keeps the receipt in config order", async () => {
+    const { receipt, most } = await run();
+    expect(most).toBe(4);
+    expect(receipt.services.map((s) => [s.name, s.state])).toEqual([
+      ["service0", "confirmed"],
+      ["service1", "confirmed"],
+      ["service2", "failed"],
+      ["service3", "confirmed"],
+      ["service4", "confirmed"],
+      ["service5", "confirmed"],
+    ]);
+  });
+
+  it("runs one at a time with concurrency 1", async () => {
+    expect((await run(1)).most).toBe(1);
+  });
+
+  it("refuses a concurrency that is not a whole number of 1 or more", () => {
+    for (const concurrency of [0, -1, 1.5, Number.NaN]) {
+      expect(() => defineSandprint({ db: {} as never, user: { link: users.id }, tables: {}, concurrency, receipts: { privateKey: "k", salt: "s" } })).toThrow(
+        /concurrency/,
+      );
+    }
   });
 });
