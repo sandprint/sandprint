@@ -6,6 +6,10 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 
 ## [Unreleased]
 
+### Changed
+
+- README, docs and SECURITY.md name the maintainer and a contact email, and say what Sandprint does not cover: copies in JSON or free text, columns with no link, logs and backups.
+
 ## [0.0.12] - 2026-12-17
 
 ### Added
