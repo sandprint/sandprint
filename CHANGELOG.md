@@ -6,6 +6,8 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 
 ## [Unreleased]
 
+## [0.0.11] - 2026-12-17
+
 ### Added
 
 - `preview` shows who the user is (`user.show`), plain names for each kind of data (`label`), why rows are kept, which fields are cleared, how many files go, and rows that block the erase. It returns a token that confirms the erase for 15 minutes. No token is given while anything is blocked.
@@ -112,7 +114,8 @@ Test release.
 
 - First test release: core engine (`preview`, `erase`, `export`, signed receipts), Drizzle and Prisma adapters, and Stripe, S3, PostHog and Resend connectors. Not ready for production use.
 
-[Unreleased]: https://github.com/sandprint/sandprint/compare/v0.0.10...HEAD
+[Unreleased]: https://github.com/sandprint/sandprint/compare/v0.0.11...HEAD
+[0.0.11]: https://github.com/sandprint/sandprint/compare/v0.0.10...v0.0.11
 [0.0.10]: https://github.com/sandprint/sandprint/compare/v0.0.7...v0.0.10
 [0.0.7]: https://github.com/sandprint/sandprint/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/sandprint/sandprint/compare/v0.0.5...v0.0.6

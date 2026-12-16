@@ -30,7 +30,7 @@ import { validate } from "./validate.js";
 export { checkConfirm } from "./confirm.js";
 export { ConfigError, ConfirmationError, NeedsDecisionError, ReceiptNotFoundError, UserNotFoundError, VerificationError } from "./errors.js";
 
-export const VERSION = "0.0.10";
+export const VERSION = "0.0.11";
 
 export interface ReplayResult {
   userHash: string;
