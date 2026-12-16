@@ -91,11 +91,15 @@ function makeTx(client: unknown, dataModel: DataModel | undefined, provider: str
       return (await delegate(l.model).updateMany({ where: where(l, userId), data })).count;
     },
     delete: async (l, userId) => (await delegate(l.model).deleteMany({ where: where(l, userId) })).count,
-    byKey(l, row, key) {
+    byKeys(l, rows, key) {
       const fields = key?.length ? key : ["id"];
-      const missing = fields.filter((f) => !(f in row));
+      const missing = fields.filter((f) => rows.some((row) => !(f in row)));
       if (missing.length > 0) throw new Error(`Sandprint: model "${l.model}" rows have no "${missing.join(", ")}". Pass key in its rule`);
-      return { ...l, match: Object.fromEntries(fields.map((f) => [f, row[f]])) };
+      const match =
+        fields.length === 1
+          ? { [fields[0]!]: { in: rows.map((row) => row[fields[0]!]) } }
+          : { OR: rows.map((row) => Object.fromEntries(fields.map((f) => [f, row[f]]))) };
+      return { ...l, match };
     },
     async values(l) {
       if (!direct(l)) throw new Error("Sandprint: the user link must be a field");

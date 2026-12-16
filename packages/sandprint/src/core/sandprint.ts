@@ -88,6 +88,14 @@ export interface Sandprint {
 
 const OPEN_STATES: JobState[] = ["pending", "failed"];
 
+const CHUNK = 500;
+
+function chunks<T>(items: T[]): T[][] {
+  const parts: T[][] = [];
+  for (let i = 0; i < items.length; i += CHUNK) parts.push(items.slice(i, i + CHUNK));
+  return parts;
+}
+
 async function withRetries(attempts: number, run: () => Promise<ServiceResult>): Promise<{ result: ServiceResult; tries: number; error: string | null }> {
   let lastError: unknown;
   for (let i = 0; i < attempts; i++) {
@@ -320,18 +328,25 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
         break;
       }
       case "transferOrDelete": {
-        let transferred = 0;
-        let deleted = 0;
+        const toDelete: Row[] = [];
+        const toTransfer = new Map<string, { to: string | number; rows: Row[] }>();
         for (const row of await tx.select(rule.link, value)) {
           const outcome = await rule.resolve({ row, userId, db: tx.raw });
           if (outcome === "needs_decision") throw new NeedsDecisionError(table, row);
-          const one = tx.byKey(rule.link, row, rule.key);
           if (outcome === "delete") {
-            deleted += await tx.delete(one, value);
+            toDelete.push(row);
           } else {
-            transferred += await tx.update(one, value, {}, { relink: outcome.transferTo });
+            const group = toTransfer.get(String(outcome.transferTo)) ?? { to: outcome.transferTo, rows: [] };
+            group.rows.push(row);
+            toTransfer.set(String(outcome.transferTo), group);
           }
         }
+        let transferred = 0;
+        let deleted = 0;
+        for (const { to, rows } of toTransfer.values()) {
+          for (const part of chunks(rows)) transferred += await tx.update(tx.byKeys(rule.link, part, rule.key), value, {}, { relink: to });
+        }
+        for (const part of chunks(toDelete)) deleted += await tx.delete(tx.byKeys(rule.link, part, rule.key), value);
         if (transferred > 0) results.push({ table, action: "transferred", rows: transferred });
         results.push({ table, action: "delete", rows: deleted });
         break;

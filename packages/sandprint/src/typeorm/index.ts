@@ -13,7 +13,7 @@ export interface TypeOrmPath {
 }
 
 export interface TypeOrmKeyed {
-  readonly sandprintKeyed: { base: TypeOrmRuleLink; match: Row };
+  readonly sandprintKeyed: { base: TypeOrmRuleLink; properties: string[]; rows: unknown[][] };
 }
 
 export type TypeOrmRuleLink = TypeOrmLink | TypeOrmPath | TypeOrmKeyed;
@@ -91,13 +91,25 @@ function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
     if (isKeyed(l)) {
       const { meta } = resolve(manager, first(l));
       const params: Row = {};
-      const parts = Object.entries(l.sandprintKeyed.match).map(([property, value], i) => {
+      const { properties, rows } = l.sandprintKeyed;
+      const names = properties.map((property) => {
         const column = meta.findColumnWithPropertyPath(property);
         if (!column) throw new Error(`Sandprint: "${meta.name}.${property}" is not a column`);
-        params[`sandprintKey${i}`] = value;
-        return `${prefix}${quote(column.databaseName)} = :sandprintKey${i}`;
+        return `${prefix}${quote(column.databaseName)}`;
       });
-      return { where: parts.join(" AND "), params };
+      if (rows.length === 0) return { where: "1 = 0", params };
+      if (names.length === 1) {
+        params.sandprintKeys = rows.map((r) => r[0]);
+        return { where: `${names[0]} IN (:...sandprintKeys)`, params };
+      }
+      const parts = rows.map((r, i) => {
+        const cells = names.map((name, j) => {
+          params[`sandprintKey${i}_${j}`] = r[j];
+          return `${name} = :sandprintKey${i}_${j}`;
+        });
+        return `(${cells.join(" AND ")})`;
+      });
+      return { where: `(${parts.join(" OR ")})`, params };
     }
     const steps = isPath(l) ? l.sandprintPath : [l];
     const resolved = steps.map((s) => resolve(manager, s));
@@ -157,11 +169,11 @@ function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
       await manager.createQueryBuilder().delete().from(meta.target).where(where, params).execute();
       return rows;
     },
-    byKey(l, row, key) {
+    byKeys(l, rows, key) {
       const { meta } = resolve(manager, first(l));
       const properties = key?.length ? key : meta.primaryColumns.map((c) => c.propertyPath);
       if (properties.length === 0) throw new Error(`Sandprint: entity "${meta.name}" has no primary key. Pass key in its rule`);
-      return { sandprintKeyed: { base: l, match: Object.fromEntries(properties.map((p) => [p, row[p]])) } };
+      return { sandprintKeyed: { base: l, properties, rows: rows.map((row) => properties.map((p) => row[p])) } };
     },
     async values(l) {
       const column = direct(l);

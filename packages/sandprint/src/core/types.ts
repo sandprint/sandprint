@@ -16,7 +16,7 @@ export interface DbTx<L> {
   select(link: L, userId: string): Promise<Row[]>;
   update(link: L, userId: string, values: Row, options?: UpdateOptions): Promise<number>;
   delete(link: L, userId: string): Promise<number>;
-  byKey(link: L, row: Row, key?: string[]): L;
+  byKeys(link: L, rows: Row[], key?: string[]): L;
   values(link: L): Promise<unknown[]>;
 }
 

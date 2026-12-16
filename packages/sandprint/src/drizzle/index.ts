@@ -1,4 +1,4 @@
-import { and, type Column, count, eq, getTableColumns, getTableName, inArray, is, type SQL, sql, Table } from "drizzle-orm";
+import { and, type Column, count, eq, getTableColumns, getTableName, inArray, is, or, type SQL, sql, Table } from "drizzle-orm";
 import { MySqlDialect, MySqlTable, getTableConfig as mysqlConfig } from "drizzle-orm/mysql-core";
 import { PgDialect, PgTable, getTableConfig as pgConfig } from "drizzle-orm/pg-core";
 import { SQLiteTable, getTableConfig as sqliteConfig } from "drizzle-orm/sqlite-core";
@@ -30,7 +30,7 @@ export interface DrizzlePath {
 }
 
 export interface DrizzleKeyed {
-  readonly sandprintKeyed: { base: DrizzleLink; table: Table; match: [Column, unknown][] };
+  readonly sandprintKeyed: { base: DrizzleLink; table: Table; columns: Column[]; rows: unknown[][] };
 }
 
 export type DrizzleLink = Column | DrizzlePath | DrizzleKeyed;
@@ -142,7 +142,14 @@ function makeTx(db: DrizzleDb): DbTx<DrizzleLink> {
 
   function condition(link: DrizzleLink, userId: string): SQL {
     if (isKeyed(link)) {
-      return and(...link.sandprintKeyed.match.map(([column, value]) => eq(column, value)))!;
+      const { columns, rows } = link.sandprintKeyed;
+      if (rows.length === 0) return sql`1 = 0`;
+      if (columns.length === 1)
+        return inArray(
+          columns[0]!,
+          rows.map((r) => r[0]),
+        );
+      return or(...rows.map((r) => and(...columns.map((c, i) => eq(c, r[i])))!))!;
     }
     if (!isPath(link)) return eq(link, userId);
     const steps = link.sandprintPath;
@@ -196,12 +203,12 @@ function makeTx(db: DrizzleDb): DbTx<DrizzleLink> {
       if (rows > 0) await db.delete(tableOf(link)).where(condition(link, userId));
       return rows;
     },
-    byKey(link, row, key) {
+    byKeys(link, rows, key) {
       const table = tableOf(link);
       const columns = getTableColumns(table);
       const keyColumns = key?.length ? key.map((k) => columns[k] ?? missingKey(table, k)) : primaryColumns(table);
       if (keyColumns.length === 0) throw new Error(`Sandprint: table "${getTableName(table)}" has no primary key. Pass key in its rule`);
-      return { sandprintKeyed: { base: link, table, match: keyColumns.map((c) => [c, row[keyOf(table, c)]] as [Column, unknown]) } };
+      return { sandprintKeyed: { base: link, table, columns: keyColumns, rows: rows.map((row) => keyColumns.map((c) => row[keyOf(table, c)])) } };
     },
     async values(link) {
       const column = directColumn(link);
