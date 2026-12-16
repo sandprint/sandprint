@@ -1,4 +1,4 @@
-export { defineSandprint, defineConnector, ConfigError, UserNotFoundError, NeedsDecisionError, VerificationError, ReceiptNotFoundError, VERSION } from "./core/sandprint.js";
+export { defineSandprint, defineConnector, ConfigError, ConfirmationError, UserNotFoundError, NeedsDecisionError, VerificationError, ReceiptNotFoundError, VERSION } from "./core/sandprint.js";
 export type { Sandprint, ReplayResult } from "./core/sandprint.js";
 export { orderTables, CycleError } from "./core/graph.js";
 export { signReceipt, verifyReceipt, hashUserId, generateSigningKeys } from "./core/receipt.js";

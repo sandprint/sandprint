@@ -33,14 +33,16 @@ export const sandprint = defineSandprint({
   tables: {
     session: { link: t.session.userId, action: "delete" },
     account: { link: t.account.userId, action: "delete" },
-    notes: { link: t.notes.userId, action: "delete" },
-    files: { link: t.files.ownerId, action: "delete", storage: uploads },
+    notes: { link: t.notes.userId, action: "delete", label: "Private notes" },
+    files: { link: t.files.ownerId, action: "delete", storage: uploads, label: "Files" },
     wallPosts: {
+      label: "Wall posts",
       link: t.wallPosts.authorId,
       action: "anonymize",
       fields: { authorName: "Deleted user", text: "[deleted]" },
     },
     invoices: {
+      label: "Invoices",
       link: t.invoices.userId,
       action: "keep",
       reason: "Tax law: invoices are kept for 7 years",

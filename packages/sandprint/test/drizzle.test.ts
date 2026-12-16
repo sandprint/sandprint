@@ -96,10 +96,33 @@ describe("sandprint with drizzle", () => {
     expect(await db.select().from(sessions)).toHaveLength(3);
   });
 
+  it("shows the user and what happens to each table", async () => {
+    const base = build({ workspace: "transfer" });
+    const sandprint = defineSandprint({
+      ...base.config,
+      user: { ...base.config.user, show: ["email"] },
+      tables: { ...base.config.tables, posts: { ...base.config.tables.posts!, label: "Posts" } },
+    });
+    const plan = await sandprint.preview("u1");
+    expect(plan.user).toEqual({ id: "u1", email: "abebe@example.com" });
+    expect(plan.tables).toEqual(
+      expect.arrayContaining([
+        { table: "posts", label: "Posts", action: "delete", rows: 1 },
+        { table: "comments", action: "anonymize", rows: 1, cleared: ["body", "authorName"] },
+        { table: "invoices", action: "keep", rows: 1, reason: "Tax law, 7 years", cleared: ["phone"] },
+        { table: "files", action: "delete", rows: 2, files: 2 },
+        { table: "workspaces", action: "transferOrDelete", rows: 1, transfer: 1, delete: 0 },
+      ]),
+    );
+    expect(plan.blocked).toEqual([]);
+    expect(plan.token).toEqual(expect.any(String));
+  });
+
   it("erases the user everywhere and leaves other users alone", async () => {
     const erased: string[] = [];
     const storage: string[][] = [];
-    const receipt = await build({ erased, storage }).erase("u1", { reason: "user request" });
+    const sandprint = build({ erased, storage });
+    const receipt = await sandprint.erase("u1", { reason: "user request", confirm: (await sandprint.preview("u1")).token });
 
     expect(await db.select().from(users)).toEqual([{ id: "u2", email: "sara@example.com", stripeId: null }]);
     expect(await db.select().from(sessions)).toEqual([{ id: "s3", userId: "u2" }]);
@@ -124,7 +147,8 @@ describe("sandprint with drizzle", () => {
   });
 
   it("rolls back everything when a shared record needs a decision", async () => {
-    await expect(build({ workspace: "needs_decision" }).erase("u1")).rejects.toThrow(NeedsDecisionError);
+    const { token } = await build().preview("u1");
+    await expect(build({ workspace: "needs_decision" }).erase("u1", { confirm: token })).rejects.toThrow(NeedsDecisionError);
     expect(await db.select().from(users)).toHaveLength(2);
     expect(await db.select().from(sessions)).toHaveLength(3);
     expect(await db.select().from(posts)).toHaveLength(2);
@@ -138,7 +162,7 @@ describe("sandprint with drizzle", () => {
   });
 
   it("reports a missing user", async () => {
-    await expect(build().erase("nobody")).rejects.toThrow(UserNotFoundError);
+    await expect(build().preview("nobody")).rejects.toThrow(UserNotFoundError);
   });
 });
 

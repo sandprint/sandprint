@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { pgTable, text } from "drizzle-orm/pg-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { defineConnector, defineSandprint } from "../src/index.js";
 import { generateSigningKeys, verifyReceipt } from "../src/core/receipt.js";
 import { migrationSql, StoreMissingError } from "../src/core/store.js";
@@ -93,7 +93,7 @@ describe("erase with saved receipts", () => {
     const storage: string[][] = [];
     const sandprint = build(db, { storage, stuck: "delete" });
 
-    const receipt = await sandprint.erase("u1");
+    const receipt = await sandprint.erase("u1", { confirm: (await sandprint.preview("u1")).token });
 
     expect((await client.query("select id, owner_id from workspaces order by id")).rows).toEqual([{ id: "w1", owner_id: "u2" }]);
     expect((await client.query("select id from avatars order by id")).rows).toEqual([{ id: "a2" }]);
@@ -123,14 +123,16 @@ describe("erase with saved receipts", () => {
   it("returns the same receipt when erase runs twice", async () => {
     const { db } = await setup();
     const sandprint = build(db, { stuck: "delete" });
-    const first = await sandprint.erase("u1");
-    const second = await sandprint.erase("u1");
+    const { token } = await sandprint.preview("u1");
+    const first = await sandprint.erase("u1", { confirm: token });
+    const second = await sandprint.erase("u1", { confirm: token });
     expect(second).toEqual(first);
   });
 
   it("rolls back everything, including the receipt, when a row needs a decision", async () => {
     const { client, db } = await setup();
-    await expect(build(db).erase("u1")).rejects.toThrow(/needs a decision/);
+    const { token } = await build(db, { stuck: "delete" }).preview("u1");
+    await expect(build(db).erase("u1", { confirm: token })).rejects.toThrow(/needs a decision/);
     expect((await client.query("select count(*)::int as n from users")).rows[0]).toEqual({ n: 3 });
     expect((await client.query("select count(*)::int as n from sandprint_receipts")).rows[0]).toEqual({ n: 0 });
   });
@@ -143,7 +145,7 @@ describe("erase with saved receipts", () => {
       return { state: "confirmed" as const, ref: "job_2" };
     };
     const sandprint = build(db, { crm, stuck: "delete" });
-    const receipt = await sandprint.erase("u1");
+    const receipt = await sandprint.erase("u1", { confirm: (await sandprint.preview("u1")).token });
     expect(receipt.services.find((s) => s.name === "crm")?.state).toBe("failed");
 
     const before = await sandprint.status(receipt.id);
@@ -161,7 +163,7 @@ describe("erase with saved receipts", () => {
   it("erases restored users again with replay", async () => {
     const { client, db } = await setup();
     const sandprint = build(db, { stuck: "delete" });
-    await sandprint.erase("u1");
+    await sandprint.erase("u1", { confirm: (await sandprint.preview("u1")).token });
     const list = await sandprint.erased();
     expect(list).toHaveLength(1);
 
@@ -183,11 +185,13 @@ describe("erase with saved receipts", () => {
 
   it("works without Sandprint's tables when the store is off, and explains when they are missing", async () => {
     const off = await setup(false);
-    const receipt = await build(off.db, { store: false, stuck: "delete" }).erase("u1");
+    const offSandprint = build(off.db, { store: false, stuck: "delete" });
+    const receipt = await offSandprint.erase("u1", { confirm: (await offSandprint.preview("u1")).token });
     expect(receipt.verified).toBe(true);
 
     const missing = await setup(false);
-    await expect(build(missing.db, { stuck: "delete" }).erase("u2")).rejects.toThrow(StoreMissingError);
+    const missingSandprint = build(missing.db, { stuck: "delete" });
+    await expect(missingSandprint.erase("u2", { confirm: (await missingSandprint.preview("u2")).token })).rejects.toThrow(StoreMissingError);
     expect((await missing.client.query("select count(*)::int as n from users")).rows[0]).toEqual({ n: 3 });
   });
 
@@ -199,6 +203,68 @@ describe("erase with saved receipts", () => {
     expect(data.tables.avatars).toEqual([{ id: "a1", path: "avatars/abebe.png" }]);
     expect(data.services["s3:avatars"]).toEqual(["avatars/abebe.png"]);
     expect((await sandprint.preview("u3")).tables.find((t) => t.table === "avatars")?.rows).toBe(0);
+  });
+});
+
+describe("confirm before erase", () => {
+  it("refuses a missing, forged, wrong user, outdated or expired token, and changes nothing", async () => {
+    const { client, db } = await setup();
+    const sandprint = build(db, { stuck: "delete" });
+    const { token } = await sandprint.preview("u1");
+    const { token: other } = await sandprint.preview("u2");
+    const changed = defineSandprint({ ...sandprint.config, services: [] });
+
+    await expect(sandprint.erase("u1", { confirm: null })).rejects.toMatchObject({ name: "ConfirmationError", code: "missing" });
+    await expect(sandprint.erase("u1", { confirm: `x${token!.slice(1)}` })).rejects.toMatchObject({ code: "invalid" });
+    await expect(sandprint.erase("u1", { confirm: other })).rejects.toMatchObject({ code: "user" });
+    await expect(changed.erase("u1", { confirm: token })).rejects.toMatchObject({ code: "rules" });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 16 * 60_000);
+    try {
+      await expect(sandprint.erase("u1", { confirm: token })).rejects.toMatchObject({ code: "expired" });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect((await client.query("select count(*)::int as n from users")).rows[0]).toEqual({ n: 3 });
+    expect((await client.query("select count(*)::int as n from sessions")).rows[0]).toEqual({ n: 2 });
+    expect((await client.query("select count(*)::int as n from sandprint_receipts")).rows[0]).toEqual({ n: 0 });
+  });
+
+  it("returns the first receipt for an erased user, even after the token expired", async () => {
+    const { db } = await setup();
+    const sandprint = build(db, { stuck: "delete" });
+    const { token } = await sandprint.preview("u1");
+    const first = await sandprint.erase("u1", { confirm: token });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 16 * 60_000);
+    try {
+      expect(await sandprint.erase("u1", { confirm: null })).toEqual(first);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives no token when a row needs a decision", async () => {
+    const { db } = await setup();
+    const plan = await build(db).preview("u1");
+    expect(plan.blocked).toEqual([{ table: "workspaces", rows: 1 }]);
+    expect(plan.tables.find((t) => t.table === "workspaces")).toMatchObject({ rows: 3, transfer: 1, delete: 1 });
+    expect(plan.token).toBeNull();
+    expect(plan.expiresAt).toBeNull();
+  });
+
+  it("erases rows added after the preview, and records when the preview was made", async () => {
+    const { client, db } = await setup();
+    const sandprint = build(db, { stuck: "delete" });
+    const plan = await sandprint.preview("u1");
+    await client.exec("insert into sessions values ('s3', 'u1')");
+
+    const receipt = await sandprint.erase("u1", { confirm: plan.token });
+    expect(receipt.tables).toContainEqual({ table: "sessions", action: "delete", rows: 2 });
+    expect((await client.query("select count(*)::int as n from sessions where user_id = 'u1'")).rows[0]).toEqual({ n: 0 });
+    expect(Date.parse(plan.expiresAt!) - Date.parse(receipt.previewedAt!)).toBe(15 * 60_000);
+    expect(verifyReceipt(receipt, keys.publicKey)).toBe(true);
   });
 });
 
@@ -229,13 +295,13 @@ describe("user.clear", () => {
 
   it("fails and changes nothing when the user row points to rows deleted before it", async () => {
     const { client, db } = await cycle();
-    await expect(config(db).erase("p1")).rejects.toThrow();
+    await expect(config(db).erase("p1", { confirm: (await config(db).preview("p1")).token })).rejects.toThrow();
     expect((await client.query("select count(*)::int as n from photos")).rows[0]).toEqual({ n: 2 });
   });
 
   it("clears those columns on the user row first", async () => {
     const { client, db } = await cycle();
-    const receipt = await config(db, ["photoId"]).erase("p1");
+    const receipt = await config(db, ["photoId"]).erase("p1", { confirm: (await config(db, ["photoId"]).preview("p1")).token });
     expect(receipt.verified).toBe(true);
     expect((await client.query("select id from people")).rows).toEqual([{ id: "p2" }]);
     expect((await client.query("select id, owner_id from photos")).rows).toEqual([{ id: 2, owner_id: "p2" }]);

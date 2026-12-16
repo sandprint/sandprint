@@ -10,6 +10,20 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 
 - Issue and pull request templates, a Code of Conduct and this changelog.
 - Biome for linting and formatting, test coverage and an OpenSSF Scorecard check in CI.
+- `preview` shows who the user is (`user.show`), plain names for each kind of data (`label`), why rows are kept, which fields are cleared, how many files go, and rows that block the erase. It returns a token that confirms the erase for 15 minutes.
+- better-auth: `GET /api/auth/sandprint/preview` shows the signed-in user what will happen to their data, in plain words, with the token.
+- CLI: `npx sandprint preview <user id>` and `npx sandprint erase <user id>`. `erase` shows the preview and asks you to type the user id, or takes `--confirm <token>` when there is no terminal.
+- Receipts record `previewedAt`, when the confirmed preview was made.
+
+### Changed
+
+- **Breaking:** `erase(userId, { confirm })` needs the token from `preview`. If the token is missing, for another user, older than 15 minutes or made before your rules changed, `erase` throws `ConfirmationError` and changes nothing. A repeat call for an erased user still returns the first receipt. `replay` needs no token.
+- **Breaking:** better-auth: `POST /delete-user` and `POST /admin/remove-user` need the token in the `x-sandprint-confirm` header. Email confirmation and the anonymous plugin work as before.
+- The demo shows the preview on its own page before asking for the password.
+
+### Fixed
+
+- CLI commands that load your config now exit after an error, instead of hanging.
 
 ## [0.0.10] - 2026-12-12
 

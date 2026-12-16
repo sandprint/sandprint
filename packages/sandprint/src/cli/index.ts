@@ -31,6 +31,10 @@ Commands
     --dialect <postgres|mysql|sqlite>
                                   Default: postgres
     --prisma                      Print Prisma models instead, to paste into schema.prisma
+  preview <user id> [--json]      Show what erase would do to this user's data, and the token that confirms it
+  erase <user id>                 Erase a selected user's data. Shows the preview and asks you to type the user id
+    --reason <text>               Saved in the receipt
+    --confirm <token>             The token from "sandprint preview". Needed when there is no terminal to ask in
   status <receipt id>             Show a receipt and the state of its service jobs
   resume                          Finish service jobs that are pending or failed
   erased [--since <date>]         Print the list of erased users (hashed ids) as JSON. Save it with your backups
@@ -38,7 +42,7 @@ Commands
     --from <erased.json>          The list saved by "sandprint erased". Default: the list in your database
     --since <date>                Only users erased on or after this date, usually the backup date
     --services                    Also call outside services again
-  status, resume, erased and replay load your config, so the signing key must be in the environment.
+  preview, erase, status, resume, erased and replay load your config, so the signing key must be in the environment.
     --config <path>               Default: sandprint.config.ts
 `;
 
@@ -60,6 +64,8 @@ async function main(): Promise<number> {
       from: { type: "string" },
       services: { type: "boolean" },
       config: { type: "string" },
+      reason: { type: "string" },
+      confirm: { type: "string" },
       print: { type: "boolean" },
       json: { type: "boolean" },
       force: { type: "boolean" },
@@ -142,6 +148,8 @@ async function main(): Promise<number> {
       console.log(values.prisma ? prismaModels(dialect === "postgres" ? "postgresql" : dialect) : migrationSql(dialect));
       return 0;
     }
+    case "preview":
+    case "erase":
     case "status":
     case "resume":
     case "erased":
@@ -152,6 +160,46 @@ async function main(): Promise<number> {
       const db = sandprint.config.db;
       await db.connect?.();
       try {
+        if ((command === "preview" || command === "erase") && !arg) {
+          console.error(`Usage: sandprint ${command} <user id>`);
+          return 1;
+        }
+        if (command === "preview") {
+          const plan = await sandprint.preview(arg!);
+          if (values.json) {
+            console.log(JSON.stringify(plan, null, 2));
+            return 0;
+          }
+          console.log(plan.summary);
+          console.log(plan.token ? `\nToken, valid until ${plan.expiresAt}:\n${plan.token}` : "\nNo token: resolve the blocked rows first.");
+          return 0;
+        }
+        if (command === "erase") {
+          let confirm = values.confirm ?? null;
+          if (!confirm) {
+            if (!process.stdin.isTTY) {
+              console.error(`No terminal to confirm in. Run "sandprint preview ${arg} --json" and pass its token with --confirm. Nothing was changed.`);
+              return 1;
+            }
+            const plan = await sandprint.preview(arg!);
+            console.log(plan.summary);
+            if (!plan.token) {
+              console.error("\nResolve the blocked rows first. Nothing was changed.");
+              return 1;
+            }
+            const { createInterface } = await import("node:readline/promises");
+            const prompt = createInterface({ input: process.stdin, output: process.stdout });
+            const typed = await prompt.question(`\nType the user id to erase this user's data: `);
+            prompt.close();
+            if (typed.trim() !== arg) {
+              console.error("The id does not match. Nothing was changed.");
+              return 1;
+            }
+            confirm = plan.token;
+          }
+          console.log(JSON.stringify(await sandprint.erase(arg!, { reason: values.reason, confirm }), null, 2));
+          return 0;
+        }
         if (command === "status") {
           if (!arg) {
             console.error("Usage: sandprint status <receipt id>");
@@ -188,13 +236,16 @@ async function main(): Promise<number> {
   }
 }
 
-main().then(
-  (code) => {
-    process.exitCode = code;
-    if (["status", "resume", "erased", "replay"].includes(process.argv[2] ?? "")) setTimeout(() => process.exit(code), 100).unref();
-  },
-  (error: unknown) => {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
-  },
-);
+main()
+  .then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error: unknown) => {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    },
+  )
+  .finally(() => {
+    if (["preview", "erase", "status", "resume", "erased", "replay"].includes(process.argv[2] ?? "")) setTimeout(() => process.exit(), 100).unref();
+  });

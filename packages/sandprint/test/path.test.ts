@@ -72,7 +72,7 @@ describe("paths with drizzle", () => {
 
   it("erases the chain for one user only, and follows non-primary keys", async () => {
     const { client, db } = await drizzleDb();
-    const receipt = await build(db).erase("u1");
+    const receipt = await build(db).erase("u1", { confirm: (await build(db).preview("u1")).token });
     expect(receipt.tables.find((t) => t.table === "messages")?.rows).toBe(2);
     const left = async (sql: string) => (await client.query<{ id: string }>(sql)).rows.map((r) => r.id);
     expect(await left("select id from messages")).toEqual(["m3"]);
@@ -144,7 +144,7 @@ describe("paths with typeorm", () => {
       ["chats", 1],
       ["user", 1],
     ]);
-    await sandprint.erase("u1");
+    await sandprint.erase("u1", { confirm: (await sandprint.preview("u1")).token });
     expect((await ds.getRepository(TVote).find()).map((v) => v.id)).toEqual(["v2"]);
     expect((await ds.getRepository(TMessage).find()).map((m) => m.id)).toEqual(["m2"]);
     expect(await ds.getRepository(TChat).count()).toBe(1);

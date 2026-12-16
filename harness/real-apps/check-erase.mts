@@ -36,7 +36,7 @@ try {
       .join(" "),
   );
 
-  const receipt = await sandprint.erase(userA, { reason: "harness" });
+  const receipt = await sandprint.erase(userA, { reason: "harness", confirm: plan.token });
   console.log(
     "receipt:",
     receipt.tables
