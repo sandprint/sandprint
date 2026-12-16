@@ -6,7 +6,13 @@ import { Column, DataSource, Entity, JoinColumn, JoinTable, ManyToMany, ManyToOn
 import { afterAll, describe, expect, it } from "vitest";
 import { analyzeSchema, analyzeTypeOrm, renderConfig, runInit } from "../src/init/index.js";
 
-const members = pgTable("members", { id: text("id").primaryKey(), email: text("email"), avatarId: text("avatar_id").unique().references(() => pictures.id) });
+const members = pgTable("members", {
+  id: text("id").primaryKey(),
+  email: text("email"),
+  avatarId: text("avatar_id")
+    .unique()
+    .references(() => pictures.id),
+});
 const pictures = pgTable("pictures", { id: text("id").primaryKey(), url: text("url") });
 const journals = pgTable("journals", { id: text("id").primaryKey(), memberId: text("member_id").references(() => members.id, { onDelete: "cascade" }) });
 const entries = pgTable("entries", { id: text("id").primaryKey(), journalId: text("journal_id").references(() => journals.id, { onDelete: "cascade" }) });
@@ -33,14 +39,35 @@ const newsletterSubscriptions = pgTable("newsletter_subscriptions", { id: text("
 const teams = pgTable("teams", { id: text("id").primaryKey(), ownerId: text("owner_id").references(() => members.id) });
 const teamDocs = pgTable("team_docs", { id: text("id").primaryKey(), teamId: text("team_id").references(() => teams.id) });
 const flags = pgTable("flags", { id: text("id").primaryKey(), reportedById: text("reported_by_id").references(() => members.id) });
-const tickets = pgTable("tickets", { id: text("id").primaryKey(), closedByMemberId: text("closed_by_member_id").references(() => members.id), summary: text("summary") });
+const tickets = pgTable("tickets", {
+  id: text("id").primaryKey(),
+  closedByMemberId: text("closed_by_member_id").references(() => members.id),
+  summary: text("summary"),
+});
 
 const analysis = analyzeSchema([
   {
     importPath: "./schema",
     module: {
-      members, pictures, journals, entries, recipes, steps, ratings, grants, changeTrail, clubs, clubMembers,
-      planSubscriptions, bills, billLines, newsletterSubscriptions, tickets, flags, teams, teamDocs,
+      members,
+      pictures,
+      journals,
+      entries,
+      recipes,
+      steps,
+      ratings,
+      grants,
+      changeTrail,
+      clubs,
+      clubMembers,
+      planSubscriptions,
+      bills,
+      billLines,
+      newsletterSubscriptions,
+      tickets,
+      flags,
+      teams,
+      teamDocs,
     },
   },
 ]);

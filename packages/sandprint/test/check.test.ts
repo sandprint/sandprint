@@ -3,10 +3,10 @@ import { join } from "node:path";
 import { pgTable, text } from "drizzle-orm/pg-core";
 import { afterAll, describe, expect, it } from "vitest";
 import { compare, formatIssues, runCheck } from "../src/check/index.js";
-import { path } from "../src/drizzle/index.js";
-import { link } from "../src/typeorm/index.js";
-import { analyzeSchema, renderConfig } from "../src/init/index.js";
 import type { SandprintConfig } from "../src/core/types.js";
+import { path } from "../src/drizzle/index.js";
+import { analyzeSchema, renderConfig } from "../src/init/index.js";
+import { link } from "../src/typeorm/index.js";
 
 const users = pgTable("users", { id: text("id").primaryKey(), email: text("email") });
 const sessions = pgTable("sessions", { id: text("id").primaryKey(), userId: text("user_id").references(() => users.id) });
@@ -23,12 +23,15 @@ function config(tables: Record<string, unknown>, ignore?: Record<string, string>
 
 describe("check", () => {
   it("flags a user.clear column that is not on the users table", () => {
-    const base = config({
-      sessions: { link: sessions.userId, action: "delete" },
-      orders: { link: orders.userId, action: "keep", reason: "Tax law", strip: ["phone", "city"] },
-      messages: { link: path(messages.chatId, chats.userId), action: "delete" },
-      chats: { link: chats.userId, action: "delete", after: ["messages"] },
-    }, { leads: "Marketing list, removed by the CRM" });
+    const base = config(
+      {
+        sessions: { link: sessions.userId, action: "delete" },
+        orders: { link: orders.userId, action: "keep", reason: "Tax law", strip: ["phone", "city"] },
+        messages: { link: path(messages.chatId, chats.userId), action: "delete" },
+        chats: { link: chats.userId, action: "delete", after: ["messages"] },
+      },
+      { leads: "Marketing list, removed by the CRM" },
+    );
     const issues = compare({ ...base, user: { link: users.id, clear: ["email", "nope"] } }, analysis);
     expect(issues.map((i) => i.message)).toEqual(["user.clear lists nope, but users has no such column"]);
   });
@@ -82,7 +85,10 @@ describe("check", () => {
   });
 
   it("asks for a reason on every ignore", () => {
-    const issues = compare(config({ sessions: { link: sessions.userId, action: "delete" } }, { leads: " ", orders: "Handled by billing", chats: "Handled by the chat service" }), analysis);
+    const issues = compare(
+      config({ sessions: { link: sessions.userId, action: "delete" } }, { leads: " ", orders: "Handled by billing", chats: "Handled by the chat service" }),
+      analysis,
+    );
     expect(issues.map((i) => i.message)).toEqual(['check.ignore "leads" needs a reason']);
   });
 });

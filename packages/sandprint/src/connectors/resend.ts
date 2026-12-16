@@ -9,9 +9,7 @@ export interface ResendOptions {
 
 export function resend(options: ResendOptions): Connector {
   const headers = { Authorization: `Bearer ${options.apiKey}` };
-  const base = options.audienceId
-    ? `https://api.resend.com/audiences/${options.audienceId}/contacts`
-    : "https://api.resend.com/contacts";
+  const base = options.audienceId ? `https://api.resend.com/audiences/${options.audienceId}/contacts` : "https://api.resend.com/contacts";
 
   return {
     name: "resend",

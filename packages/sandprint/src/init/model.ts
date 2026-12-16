@@ -68,18 +68,22 @@ export interface AnalyzeOptions {
   keyBy?: "ref" | "dbName";
 }
 
-const PERSONAL = /(^|_)(e?mail|email_?address|phone|phone_?number|mobile|tel|first_?name|last_?name|full_?name|given_?name|family_?name|middle_?name|(author|user|customer|sender|recipient|owner|contact|member|client|patient|employee)_?name|username|nickname|address|street|address_?line\d?|city|zip|postal_?code|postcode|ip|ip_?address|user_?agent|birth|birthday|birth_?date|dob|date_?of_?birth|national_?id|ssn|tax_?id|passport|avatar|avatar_?url|photo|profile_?(image|photo|picture)|latitude|longitude|lat|lng|gender)$/i;
+const PERSONAL =
+  /(^|_)(e?mail|email_?address|phone|phone_?number|mobile|tel|first_?name|last_?name|full_?name|given_?name|family_?name|middle_?name|(author|user|customer|sender|recipient|owner|contact|member|client|patient|employee)_?name|username|nickname|address|street|address_?line\d?|city|zip|postal_?code|postcode|ip|ip_?address|user_?agent|birth|birthday|birth_?date|dob|date_?of_?birth|national_?id|ssn|tax_?id|passport|avatar|avatar_?url|photo|profile_?(image|photo|picture)|latitude|longitude|lat|lng|gender)$/i;
 const PERSON_ONLY = /(^|_)(name|display_?name|image|location|picture|bio)$/i;
-const PERSON_TABLE = /(^|_)(users?|(user|member|customer)_?profiles?|profiles|contacts?|customers?|clients?|members?|persons?|people|employees?|staff|patients?|leads?|subscribers?|applicants?|candidates?|guests?|attendees?|authors?|accounts?)$/i;
+const PERSON_TABLE =
+  /(^|_)(users?|(user|member|customer)_?profiles?|profiles|contacts?|customers?|clients?|members?|persons?|people|employees?|staff|patients?|leads?|subscribers?|applicants?|candidates?|guests?|attendees?|authors?|accounts?)$/i;
 const CONTENT = /(^|_)(body|content|text|message|comment|note|description)$/i;
 const OWNER_LINK = /^(user|author|owner|creator|member|account)(_?id)?$/i;
-const AUDIT_LINK = /^(created|updated|modified|last_?modified|deleted|approved|reviewed|archived|resolved|closed|completed|submitted|published|invited|requested|rejected|cancell?ed|uploaded|verified|reported|flagged)_?by(_?[a-z]+?)?(_?id)?$/i;
+const AUDIT_LINK =
+  /^(created|updated|modified|last_?modified|deleted|approved|reviewed|archived|resolved|closed|completed|submitted|published|invited|requested|rejected|cancell?ed|uploaded|verified|reported|flagged)_?by(_?[a-z]+?)?(_?id)?$/i;
 const AUDIT_TABLE = /audit|log|event|history|activity|trail/i;
 const AUDIT_ONLY = /audit|(^|_)logs?$|trail|(^|_)history$/i;
 const MAX_PATH = 3;
 const BILLING_PARENT = /subscription|plan|license|seat/i;
 const FINANCIAL = /(^|[_\s])bills?($|[_\s])|invoice|payment|order|purchase|sale|transaction|receipt|charge|refund|billing|ledger|tax|payout/i;
-const AUTH_AND_PRIVATE = /session|account|token|verification|api_?key|passkey|authenticator|webauthn|credential|oauth|identit|two_?factor|mfa|recovery|challenge|otp|device|notification|preference|setting|config|profile|address|draft|bookmark|favorite|search|cart|basket|wishlist/i;
+const AUTH_AND_PRIVATE =
+  /session|account|token|verification|api_?key|passkey|authenticator|webauthn|credential|oauth|identit|two_?factor|mfa|recovery|challenge|otp|device|notification|preference|setting|config|profile|address|draft|bookmark|favorite|search|cart|basket|wishlist/i;
 const REACTIONS = /like|reaction|vote|follow|subscription|membership|member|user_?role|block|mute/i;
 const SHARED_CONTENT = /comment|message|reply|replies|review|answer|post|thread_?item|chat/i;
 const SHARED_SPACE = /workspace|team|organization|org|project|group|channel|board|space|server|community|company/i;
@@ -124,7 +128,13 @@ function pointsElsewhere(column: ModelColumn, users: ModelTable, tables: ModelTa
   const target = impliedTarget(column);
   const usersNames = tableWords(users).map(singular);
   if (usersNames.some((n) => n === target || n.endsWith(`_${target}`))) return false;
-  return tables.some((t) => t !== users && tableWords(t).map(singular).some((n) => n === target || n.endsWith(`_${target}`)));
+  return tables.some(
+    (t) =>
+      t !== users &&
+      tableWords(t)
+        .map(singular)
+        .some((n) => n === target || n.endsWith(`_${target}`)),
+  );
 }
 
 function pickUsers(tables: ModelTable[], wanted?: string): ModelTable {
@@ -155,7 +165,10 @@ function suggest(table: ModelTable, linkKey: string, context: SuggestContext): P
   const personal = others.filter((c) => isPersonal(c, table));
   const clearable = personal.filter((c) => !c.notNull).map((c) => c.key);
   const required = personal.filter((c) => c.notNull).map((c) => c.key);
-  const left = required.length > 0 ? `. ${required.join(", ")} cannot be empty, so ${required.length === 1 ? "it stays" : "they stay"}. Replace ${required.length === 1 ? "it" : "them"} with anonymize if needed` : "";
+  const left =
+    required.length > 0
+      ? `. ${required.join(", ")} cannot be empty, so ${required.length === 1 ? "it stays" : "they stay"}. Replace ${required.length === 1 ? "it" : "them"} with anonymize if needed`
+      : "";
   const link = table.columns.find((c) => c.key === linkKey);
 
   if (table.junction) return { action: "delete", why: "link table between the user and other rows" };
@@ -224,14 +237,15 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
       const preferred = toUsers.find((fk) => /^user/i.test(fk.columnKey)) ?? toUsers.find((fk) => !isAudit(fk.columnKey)) ?? toUsers[0]!;
       linked.push({ table, linkKey: preferred.columnKey, linkKind: "foreignKey", onDelete: preferred.onDelete, relation: preferred.relation });
       if (toUsers.length > 1) {
-        const rest = toUsers.filter((fk) => fk !== preferred).map((fk) => fk.columnKey).join(", ");
+        const rest = toUsers
+          .filter((fk) => fk !== preferred)
+          .map((fk) => fk.columnKey)
+          .join(", ");
         warnings.push(`${table.dbName}: links to ${users.dbName} in more than one column. Sandprint uses "${preferred.columnKey}". Check ${rest}`);
       }
       continue;
     }
-    const candidates = table.columns.filter(
-      (c) => !c.primary && !table.foreignKeys.some((fk) => fk.columnKey === c.key) && !pointsElsewhere(c, users, tables),
-    );
+    const candidates = table.columns.filter((c) => !c.primary && !table.foreignKeys.some((fk) => fk.columnKey === c.key) && !pointsElsewhere(c, users, tables));
     const byName = candidates.find((c) => isOwnerLink(c) && /^user/i.test(c.key)) ?? candidates.find(isOwnerLink) ?? candidates.find(isAuditLink);
     if (byName) {
       linked.push({ table, linkKey: byName.key, linkKind: "name" });
@@ -255,19 +269,30 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
   }
 
   const keyOf = (t: ModelTable) => (options.keyBy === "dbName" ? t.dbName : t.ref);
-  const billingParents = new Set(
-    tables.filter((t) => FINANCIAL.test(tableWords(t).join(" "))).flatMap((t) => t.foreignKeys.map((fk) => fk.target)),
-  );
+  const billingParents = new Set(tables.filter((t) => FINANCIAL.test(tableWords(t).join(" "))).flatMap((t) => t.foreignKeys.map((fk) => fk.target)));
   const result = new Map<ModelTable, AnalyzedTable>(
     linked.map(({ table, linkKey, linkKind, onDelete, relation }) => [
       table,
-      { source: table.source, key: keyOf(table), ref: table.ref, dbName: table.dbName, linkColumn: linkKey, linkKind, linkOnDelete: onDelete, relation, after: [], ...suggest(table, linkKey, { users, onDelete, billingParent: billingParents.has(table) && BILLING_PARENT.test(tableWords(table).join(" ")) }) },
+      {
+        source: table.source,
+        key: keyOf(table),
+        ref: table.ref,
+        dbName: table.dbName,
+        linkColumn: linkKey,
+        linkKind,
+        linkOnDelete: onDelete,
+        relation,
+        after: [],
+        ...suggest(table, linkKey, { users, onDelete, billingParent: billingParents.has(table) && BILLING_PARENT.test(tableWords(table).join(" ")) }),
+      },
     ]),
   );
   for (const fk of users.foreignKeys) {
     if (!fk.unique || fk.target === users || result.has(fk.target)) continue;
     if (!fk.targetKey) {
-      warnings.push(`${users.dbName}.${fk.columnKey} points to one ${fk.target.dbName} row per user, but Sandprint could not tell which column it points to. Add a rule with from: "${fk.columnKey}"`);
+      warnings.push(
+        `${users.dbName}.${fk.columnKey} points to one ${fk.target.dbName} row per user, but Sandprint could not tell which column it points to. Add a rule with from: "${fk.columnKey}"`,
+      );
       continue;
     }
     result.set(fk.target, {
@@ -295,7 +320,9 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
     const next = new Set<ModelTable>();
     for (const table of tables) {
       if (table === users || result.has(table)) continue;
-      const options = table.foreignKeys.filter((fk) => fk.target !== table && fk.onDelete !== "set null" && frontier.has(fk.target) && followable(result.get(fk.target)!));
+      const options = table.foreignKeys.filter(
+        (fk) => fk.target !== table && fk.onDelete !== "set null" && frontier.has(fk.target) && followable(result.get(fk.target)!),
+      );
       const rank = (f: ModelForeignKey) => ["delete", "decide"].indexOf(result.get(f.target)!.action) + 1 || 3;
       const fk = [...options].sort((a, b) => rank(a) - rank(b))[0];
       if (!fk) continue;
@@ -368,7 +395,9 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
     const target = result.get(fk.target);
     if (!target || fk.target === users || target.linkKind === "owned" || !removesRows(target) || handledByDb(fk)) continue;
     if (users.columns.find((c) => c.key === fk.columnKey)?.notNull) {
-      warnings.push(`${users.dbName}.${fk.columnKey} must point to a ${fk.target.dbName} row, and those rows are deleted before the user. Use ON DELETE CASCADE on that foreign key, or deletion can fail`);
+      warnings.push(
+        `${users.dbName}.${fk.columnKey} must point to a ${fk.target.dbName} row, and those rows are deleted before the user. Use ON DELETE CASCADE on that foreign key, or deletion can fail`,
+      );
     } else if (!clear.includes(fk.columnKey)) {
       clear.push(fk.columnKey);
     }
@@ -400,7 +429,9 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
   const EMAIL = /^(e_?mail|email_?address)$/i;
   const userEmail = users.columns.find((c) => EMAIL.test(snake(c.key)) || EMAIL.test(c.dbName));
   const byEmail = userEmail
-    ? tables.filter((t) => t !== users && (!result.has(t) || result.get(t)!.linkKind === "path") && t.columns.some((c) => EMAIL.test(snake(c.key)) || EMAIL.test(c.dbName)))
+    ? tables.filter(
+        (t) => t !== users && (!result.has(t) || result.get(t)!.linkKind === "path") && t.columns.some((c) => EMAIL.test(snake(c.key)) || EMAIL.test(c.dbName)),
+      )
     : [];
   if (userEmail && byEmail.length > 0) {
     const labels = byEmail.map((t) => `${t.dbName}.${t.columns.find((c) => EMAIL.test(snake(c.key)) || EMAIL.test(c.dbName))!.key}`);
@@ -426,7 +457,9 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
     warnings.push(`Personal data with no link to ${users.dbName}, so Sandprint cannot erase it yet: ${noLink.join("; ")}`);
   }
   if (throughParent.length > 0) {
-    warnings.push(`Personal data linked to ${users.dbName} only through another table, which init did not follow: ${throughParent.join("; ")}. Add a path() rule if you want them covered`);
+    warnings.push(
+      `Personal data linked to ${users.dbName} only through another table, which init did not follow: ${throughParent.join("; ")}. Add a path() rule if you want them covered`,
+    );
   }
 
   for (const rule of result.values()) {
@@ -443,5 +476,10 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
     columns: t.columns.map((c) => c.key),
     personal: t.columns.filter((c) => isPersonal(c, t)).map((c) => c.key),
   }));
-  return { users: { source: users.source, ref: users.ref, dbName: users.dbName, idColumn, ...(clear.length > 0 ? { clear } : {}) }, tables: list, warnings, schema };
+  return {
+    users: { source: users.source, ref: users.ref, dbName: users.dbName, idColumn, ...(clear.length > 0 ? { clear } : {}) },
+    tables: list,
+    warnings,
+    schema,
+  };
 }

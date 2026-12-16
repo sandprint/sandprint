@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { DataSource, EntityMetadata } from "typeorm";
 import type { ColumnMetadata } from "typeorm/metadata/ColumnMetadata.js";
-import { analyzeModel, type Analysis, type AnalyzeOptions, type ModelTable, type OnDelete } from "./model.js";
+import { type Analysis, type AnalyzeOptions, analyzeModel, type ModelTable, type OnDelete } from "./model.js";
 
 const COMMON_PATHS = [
   "src/data-source.ts",

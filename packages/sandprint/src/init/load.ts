@@ -54,7 +54,9 @@ export async function loadModule(cwd: string, file: string): Promise<Record<stri
 }
 
 export function importPath(fromFile: string, toFile: string): string {
-  let rel = relative(dirname(fromFile), toFile).replace(/\\/g, "/").replace(/\.(ts|mts|cts)$/, "");
+  let rel = relative(dirname(fromFile), toFile)
+    .replace(/\\/g, "/")
+    .replace(/\.(ts|mts|cts)$/, "");
   if (!rel.startsWith(".")) rel = `./${rel}`;
   return rel;
 }

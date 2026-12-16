@@ -8,7 +8,10 @@ const quote = (name) => `"${name.replaceAll('"', '""')}"`;
 const literal = (value) => `'${String(value).replaceAll("'", "''")}'`;
 
 export function tables(url) {
-  return psql(url, "select table_schema || '.' || table_name from information_schema.tables where table_type = 'BASE TABLE' and table_schema not in ('pg_catalog', 'information_schema') order by 1")
+  return psql(
+    url,
+    "select table_schema || '.' || table_name from information_schema.tables where table_type = 'BASE TABLE' and table_schema not in ('pg_catalog', 'information_schema') order by 1",
+  )
     .split("\n")
     .filter(Boolean)
     .filter((t) => !/(^|\.)(_prisma_migrations|__drizzle_migrations|migrations|typeorm_metadata)$/.test(t) && !t.startsWith("drizzle."));
@@ -37,6 +40,10 @@ export function compare({ before, afterA, afterB, beforeB, kept = [] }) {
     const lost = rows.rows.filter((r) => !now.includes(r));
     if (lost.length > 0) problems.push(`${table}: ${lost.length} rows of user B changed or vanished`);
   }
-  const removed = Object.fromEntries(Object.entries(before).map(([t, v]) => [t, v.count - (afterA[t]?.count ?? 0)]).filter(([, n]) => n !== 0));
+  const removed = Object.fromEntries(
+    Object.entries(before)
+      .map(([t, v]) => [t, v.count - (afterA[t]?.count ?? 0)])
+      .filter(([, n]) => n !== 0),
+  );
   return { problems, removed };
 }

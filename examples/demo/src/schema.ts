@@ -16,7 +16,9 @@ export const session = pgTable("session", {
   token: text("token").notNull().unique(),
   ipAddress: text("ip_address"),
   userAgent: text("user_agent"),
-  userId: text("user_id").notNull().references(() => user.id),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id),
   createdAt: timestamp("created_at").notNull(),
   updatedAt: timestamp("updated_at").notNull(),
 });
@@ -25,7 +27,9 @@ export const account = pgTable("account", {
   id: text("id").primaryKey(),
   accountId: text("account_id").notNull(),
   providerId: text("provider_id").notNull(),
-  userId: text("user_id").notNull().references(() => user.id),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id),
   accessToken: text("access_token"),
   refreshToken: text("refresh_token"),
   idToken: text("id_token"),
@@ -48,7 +52,9 @@ export const verification = pgTable("verification", {
 
 export const notes = pgTable("notes", {
   id: serial("id").primaryKey(),
-  userId: text("user_id").notNull().references(() => user.id),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id),
   text: text("text").notNull(),
 });
 
@@ -61,7 +67,9 @@ export const wallPosts = pgTable("wall_posts", {
 
 export const files = pgTable("files", {
   id: serial("id").primaryKey(),
-  ownerId: text("owner_id").notNull().references(() => user.id),
+  ownerId: text("owner_id")
+    .notNull()
+    .references(() => user.id),
   name: text("name").notNull(),
   path: text("path").notNull(),
 });

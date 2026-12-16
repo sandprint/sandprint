@@ -36,14 +36,18 @@ export default async function Database() {
             <table>
               <thead>
                 <tr>
-                  {Object.keys(rows[0]!).map((k) => <th key={k}>{k}</th>)}
+                  {Object.keys(rows[0]!).map((k) => (
+                    <th key={k}>{k}</th>
+                  ))}
                   {name === "files" && <th>on disk</th>}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row, i) => (
                   <tr key={i}>
-                    {Object.values(row).map((v, j) => <td key={j}>{v === null ? <span className="muted">null</span> : String(v)}</td>)}
+                    {Object.values(row).map((v, j) => (
+                      <td key={j}>{v === null ? <span className="muted">null</span> : String(v)}</td>
+                    ))}
                     {name === "files" && <td>{existsSync(join(UPLOADS, String(row.path))) ? "yes" : "no"}</td>}
                   </tr>
                 ))}

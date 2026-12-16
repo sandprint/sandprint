@@ -1,4 +1,4 @@
-import { numbered, sqlStore, type RunSql } from "../core/store.js";
+import { numbered, type RunSql, sqlStore } from "../core/store.js";
 import type { DbAdapter, DbTx, Row } from "../core/types.js";
 
 export interface PrismaLink {

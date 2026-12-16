@@ -36,10 +36,13 @@ describe("connectors", () => {
     const calls: string[] = [];
     const c = posthog({ apiKey: "phx", projectId: "42", distinctId: (u) => u.id as string });
     const result = await c.erase("u1", {
-      fetch: mockFetch({
-        [`GET ${base}/?distinct_id=u1`]: { status: 200, body: { results: [{ id: "uuid-1" }] } },
-        [`DELETE ${base}/uuid-1/?delete_events=true`]: { status: 204 },
-      }, calls),
+      fetch: mockFetch(
+        {
+          [`GET ${base}/?distinct_id=u1`]: { status: 200, body: { results: [{ id: "uuid-1" }] } },
+          [`DELETE ${base}/uuid-1/?delete_events=true`]: { status: 204 },
+        },
+        calls,
+      ),
     });
     expect(result.state).toBe("accepted");
     expect(calls).toHaveLength(2);

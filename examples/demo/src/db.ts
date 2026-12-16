@@ -28,7 +28,8 @@ function open() {
 }
 
 const store = globalThis as unknown as { demoDb?: ReturnType<typeof open> };
-const opened = (store.demoDb ??= open());
+store.demoDb ??= open();
+const opened = store.demoDb;
 
 export const client = opened.client;
 export const db = opened.db;

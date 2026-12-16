@@ -41,10 +41,12 @@ export function s3(options: S3Options): StorageTarget {
 
       const failed: string[] = [];
       for (let i = 0; i < objects.length; i += 1000) {
-        const out = await s3.send(new sdk.DeleteObjectsCommand({
-          Bucket: options.bucket,
-          Delete: { Objects: objects.slice(i, i + 1000), Quiet: true },
-        }));
+        const out = await s3.send(
+          new sdk.DeleteObjectsCommand({
+            Bucket: options.bucket,
+            Delete: { Objects: objects.slice(i, i + 1000), Quiet: true },
+          }),
+        );
         for (const e of out.Errors ?? []) failed.push(`${e.Key}: ${e.Code}`);
       }
       if (failed.length > 0) throw new Error(`S3 failed to delete ${failed.length} objects: ${failed.slice(0, 5).join(", ")}`);

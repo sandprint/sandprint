@@ -8,7 +8,9 @@ const receipt = await sandprint.erase(userId);
 
 Works with **Drizzle**, **Prisma** and **TypeORM**, on Postgres, MySQL and SQLite.
 
-[Docs](https://sandprint.github.io/docs/) | [Website](https://sandprint.github.io) | [npm](https://www.npmjs.com/package/sandprint)
+[Docs](https://sandprint.github.io/docs/) | [Website](https://sandprint.github.io) | [npm](https://www.npmjs.com/package/sandprint) | [Changelog](CHANGELOG.md)
+
+[![CI](https://github.com/sandprint/sandprint/actions/workflows/ci.yml/badge.svg)](https://github.com/sandprint/sandprint/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/sandprint)](https://www.npmjs.com/package/sandprint) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/sandprint/sandprint/badge)](https://scorecard.dev/viewer/?uri=github.com/sandprint/sandprint)
 
 ## Why
 

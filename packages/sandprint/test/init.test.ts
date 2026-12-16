@@ -2,10 +2,9 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { integer, pgTable, text } from "drizzle-orm/pg-core";
 import { afterAll, describe, expect, it } from "vitest";
-import { analyzeSchema, renderConfig } from "../src/init/index.js";
-import { runInit } from "../src/init/index.js";
-import { defineSandprint, ConfigError } from "../src/index.js";
 import { generateSigningKeys } from "../src/core/receipt.js";
+import { ConfigError, defineSandprint } from "../src/index.js";
+import { analyzeSchema, renderConfig, runInit } from "../src/init/index.js";
 
 const users = pgTable("users", { id: text("id").primaryKey(), email: text("email"), name: text("name") });
 const sessions = pgTable("sessions", { id: text("id").primaryKey(), userId: text("user_id").references(() => users.id) });
@@ -18,7 +17,12 @@ const comments = pgTable("comments", {
   authorName: text("author_name"),
 });
 const likes = pgTable("likes", { userId: text("user_id").references(() => users.id), postId: text("post_id").references(() => posts.id) });
-const invoices = pgTable("invoices", { id: text("id").primaryKey(), userId: text("user_id").references(() => users.id), phone: text("phone"), amount: integer("amount") });
+const invoices = pgTable("invoices", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").references(() => users.id),
+  phone: text("phone"),
+  amount: integer("amount"),
+});
 const workspaces = pgTable("workspaces", { id: text("id").primaryKey(), ownerId: text("owner_id").references(() => users.id) });
 const workspaceMembers = pgTable("workspace_members", {
   userId: text("user_id").references(() => users.id),
@@ -28,7 +32,12 @@ const drafts = pgTable("drafts", { id: text("id").primaryKey(), userId: text("us
 const widgets = pgTable("widgets", { id: text("id").primaryKey(), creatorId: text("creator_id").references(() => users.id), color: text("color") });
 const contacts = pgTable("contacts", { id: text("id").primaryKey(), email: text("email") });
 const tags = pgTable("tags", { id: text("id").primaryKey(), postId: text("post_id").references(() => posts.id) });
-const projects = pgTable("projects", { id: text("id").primaryKey(), name: text("name"), createdById: text("created_by_id"), updatedById: text("updated_by_id") });
+const projects = pgTable("projects", {
+  id: text("id").primaryKey(),
+  name: text("name"),
+  createdById: text("created_by_id"),
+  updatedById: text("updated_by_id"),
+});
 const auditEvents = pgTable("audit_events", { id: text("id").primaryKey(), createdById: text("created_by_id"), action: text("action") });
 
 const schema = { users, sessions, posts, comments, likes, invoices, workspaces, workspaceMembers, drafts, widgets, contacts, tags, projects, auditEvents };
@@ -63,7 +72,9 @@ describe("analyzeSchema", () => {
     expect(byName("projects").strip).toBeUndefined();
     expect(byName("projects").keepLink).toBeUndefined();
     expect(byName("auditEvents")).toMatchObject({ action: "keep", keepLink: true });
-    expect(analysis.warnings).toContain("updatedById on projects can also hold this user's id. Sandprint only clears createdById. Add rules if those must be cleared too");
+    expect(analysis.warnings).toContain(
+      "updatedById on projects can also hold this user's id. Sandprint only clears createdById. Add rules if those must be cleared too",
+    );
     expect(analysis.warnings.some((w) => w.startsWith("createdById has no foreign key on projects, audit_events."))).toBe(true);
   });
 
@@ -101,9 +112,24 @@ describe("analyzeSchema", () => {
 });
 
 describe("personal data detection", () => {
-  const things = pgTable("things", { id: text("id").primaryKey(), ownerId: text("owner_id").references(() => users.id), name: text("name"), image: text("image") });
-  const people = pgTable("customers", { id: text("id").primaryKey(), userId: text("user_id").references(() => users.id), name: text("name"), orderNote: text("order_note") });
-  const orders = pgTable("orders", { id: text("id").primaryKey(), userId: text("user_id").references(() => users.id), customerName: text("customer_name"), productName: text("product_name") });
+  const things = pgTable("things", {
+    id: text("id").primaryKey(),
+    ownerId: text("owner_id").references(() => users.id),
+    name: text("name"),
+    image: text("image"),
+  });
+  const people = pgTable("customers", {
+    id: text("id").primaryKey(),
+    userId: text("user_id").references(() => users.id),
+    name: text("name"),
+    orderNote: text("order_note"),
+  });
+  const orders = pgTable("orders", {
+    id: text("id").primaryKey(),
+    userId: text("user_id").references(() => users.id),
+    customerName: text("customer_name"),
+    productName: text("product_name"),
+  });
   const leads = pgTable("leads", { id: text("id").primaryKey(), name: text("name") });
   const a = analyzeSchema([{ importPath: "./s", module: { users, things, people, orders, leads } }]);
   const t = (n: string) => a.tables.find((x) => x.ref === n)!;

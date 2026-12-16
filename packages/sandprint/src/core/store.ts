@@ -127,7 +127,10 @@ export function sqlStore(run: RunSql): Store {
       guard(async () => {
         const entries = Object.entries(fields).filter(([, v]) => v !== undefined);
         if (entries.length === 0) return;
-        await run(`update ${STORE_TABLES.jobs} set ${entries.map(([k]) => `${SNAKE[k] ?? k} = ?`).join(", ")} where id = ?`, [...entries.map(([, v]) => v), id]);
+        await run(`update ${STORE_TABLES.jobs} set ${entries.map(([k]) => `${SNAKE[k] ?? k} = ?`).join(", ")} where id = ?`, [
+          ...entries.map(([, v]) => v),
+          id,
+        ]);
       }),
     listJobs: (filter) =>
       guard(async () => {

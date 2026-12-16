@@ -10,19 +10,33 @@ const people = pgTable("people", {
   id: text("id").primaryKey(),
   email: text("email").notNull(),
   coverId: integer("cover_id").references((): AnyPgColumn => pictures.id),
-  badgeId: integer("badge_id").notNull().references((): AnyPgColumn => badges.id),
+  badgeId: integer("badge_id")
+    .notNull()
+    .references((): AnyPgColumn => badges.id),
 });
-const pictures = pgTable("pictures", { id: serial("id").primaryKey(), uploaderId: text("uploader_id").references((): AnyPgColumn => people.id), path: text("path") });
+const pictures = pgTable("pictures", {
+  id: serial("id").primaryKey(),
+  uploaderId: text("uploader_id").references((): AnyPgColumn => people.id),
+  path: text("path"),
+});
 const badges = pgTable("badges", { id: serial("id").primaryKey(), personId: text("person_id").references((): AnyPgColumn => people.id) });
 const members = pgTable(
   "members",
-  { clubId: integer("club_id").notNull(), personId: text("person_id").notNull().references(() => people.id), role: text("role") },
+  {
+    clubId: integer("club_id").notNull(),
+    personId: text("person_id")
+      .notNull()
+      .references(() => people.id),
+    role: text("role"),
+  },
   (t) => [primaryKey({ columns: [t.clubId, t.personId] })],
 );
 const stories = pgTable("stories", { id: serial("id").primaryKey(), writerId: text("writer_id").references(() => people.id), headline: text("headline") });
 const replies = pgTable("replies", {
   id: serial("id").primaryKey(),
-  storyId: integer("story_id").notNull().references(() => stories.id),
+  storyId: integer("story_id")
+    .notNull()
+    .references(() => stories.id),
   authorId: text("author_id").references(() => people.id),
   body: text("body"),
   authorEmail: text("author_email").notNull(),
@@ -37,7 +51,6 @@ const receipts = pgTable("receipts_paid", {
 const invites = pgTable("invites", { id: serial("id").primaryKey(), email: text("email"), clubId: integer("club_id") });
 
 const analysis = analyzeSchema([{ importPath: "./schema", module: { badges, invites, members, people, pictures, receipts, replies, stories } }]);
-const rule = (name: string) => analysis.tables.find((t) => t.ref === name)!;
 
 describe("init on schema edge cases", () => {
   it("prefers a users-like name over members, whatever the export order", () => {
@@ -55,7 +68,9 @@ describe("init on schema edge cases", () => {
 });
 
 describe("required columns", () => {
-  const result = analyzeSchema([{ importPath: "./s", module: { badges, invites, members, people, pictures, receipts, replies, stories } }], { usersTable: "people" });
+  const result = analyzeSchema([{ importPath: "./s", module: { badges, invites, members, people, pictures, receipts, replies, stories } }], {
+    usersTable: "people",
+  });
   const find = (name: string) => result.tables.find((t) => t.ref === name)!;
 
   it("does not clear a required link to a parent that may be deleted, and warns instead", () => {
@@ -110,7 +125,11 @@ model Seat {
   it("reads required fields and composite ids", () => {
     expect(columns("Note").find((c) => c.key === "phone")?.notNull).toBe(false);
     expect(columns("Note").find((c) => c.key === "authorId")?.notNull).toBe(true);
-    expect(columns("Seat").filter((c) => c.primary).map((c) => c.key)).toEqual(["roomId", "personId"]);
+    expect(
+      columns("Seat")
+        .filter((c) => c.primary)
+        .map((c) => c.key),
+    ).toEqual(["roomId", "personId"]);
   });
 });
 
