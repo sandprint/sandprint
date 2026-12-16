@@ -1,19 +1,18 @@
 import { PGlite } from "@electric-sql/pglite";
 import { sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/pglite";
 import { pgTable, text } from "drizzle-orm/pg-core";
+import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it, vi } from "vitest";
-import { defineConnector, defineSandprint } from "../src/index.js";
 import { generateSigningKeys, verifyReceipt } from "../src/core/receipt.js";
 import { migrationSql, StoreMissingError } from "../src/core/store.js";
-import { drizzleAdapter } from "../src/drizzle/index.js";
 import type { StorageTarget } from "../src/core/types.js";
+import { drizzleAdapter } from "../src/drizzle/index.js";
+import { defineConnector, defineSandprint } from "../src/index.js";
 
 const users = pgTable("users", { id: text("id").primaryKey(), email: text("email"), avatarId: text("avatar_id"), crmId: text("crm_id") });
 const sessions = pgTable("sessions", { id: text("id").primaryKey(), userId: text("user_id").references(() => users.id) });
 const avatars = pgTable("avatars", { id: text("id").primaryKey(), path: text("path") });
 const workspaces = pgTable("workspaces", { id: text("id").primaryKey(), ownerId: text("owner_id").references(() => users.id), name: text("name") });
-const members = pgTable("members", { workspaceId: text("workspace_id"), userId: text("user_id"), role: text("role") });
 
 const keys = generateSigningKeys();
 
@@ -60,9 +59,9 @@ function build(db: unknown, options: Options = {}) {
         link: workspaces.ownerId,
         action: "transferOrDelete",
         resolve: async ({ row, userId, db: tx }) => {
-          const rows = (await (tx as { execute(q: unknown): Promise<{ rows: { user_id: string; role: string }[] }> }).execute(
-            sqlMembers(String(row.id), userId),
-          )).rows;
+          const rows = (
+            await (tx as { execute(q: unknown): Promise<{ rows: { user_id: string; role: string }[] }> }).execute(sqlMembers(String(row.id), userId))
+          ).rows;
           const admin = rows.find((m) => m.role === "admin");
           if (admin) return { transferTo: admin.user_id };
           if (rows.length === 0) return "delete";
@@ -311,4 +310,3 @@ describe("user.clear", () => {
     expect(() => config({}, [1 as unknown as string])).toThrow(/user.clear/);
   });
 });
-

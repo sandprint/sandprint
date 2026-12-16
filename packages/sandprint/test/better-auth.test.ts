@@ -4,14 +4,14 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter as betterAuthDrizzle } from "better-auth/adapters/drizzle";
 import { admin } from "better-auth/plugins";
 import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/pglite";
 import { boolean, integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it, vi } from "vitest";
-import { migrationSql } from "../src/core/store.js";
-import { defineSandprint } from "../src/index.js";
 import { sandprint, sandprintSchema } from "../src/better-auth/index.js";
+import { migrationSql } from "../src/core/store.js";
 import { drizzleAdapter } from "../src/drizzle/index.js";
 import * as sandprintTables from "../src/drizzle/pg.js";
+import { defineSandprint } from "../src/index.js";
 
 const keys = generateKeyPairSync("ed25519", {
   privateKeyEncoding: { type: "pkcs8", format: "pem" },
@@ -38,7 +38,9 @@ const session = pgTable("session", {
   ipAddress: text("ip_address"),
   userAgent: text("user_agent"),
   impersonatedBy: text("impersonated_by"),
-  userId: text("user_id").notNull().references(() => user.id),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id),
   createdAt: timestamp("created_at").notNull(),
   updatedAt: timestamp("updated_at").notNull(),
 });
@@ -46,7 +48,9 @@ const account = pgTable("account", {
   id: text("id").primaryKey(),
   accountId: text("account_id").notNull(),
   providerId: text("provider_id").notNull(),
-  userId: text("user_id").notNull().references(() => user.id),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id),
   accessToken: text("access_token"),
   refreshToken: text("refresh_token"),
   idToken: text("id_token"),
@@ -65,12 +69,27 @@ const verification = pgTable("verification", {
   createdAt: timestamp("created_at"),
   updatedAt: timestamp("updated_at"),
 });
-const notes = pgTable("notes", { id: serial("id").primaryKey(), ownerId: text("owner_id").notNull().references(() => user.id), body: text("body") });
-const boards = pgTable("boards", { id: serial("id").primaryKey(), ownerId: text("owner_id").notNull().references(() => user.id) });
+const notes = pgTable("notes", {
+  id: serial("id").primaryKey(),
+  ownerId: text("owner_id")
+    .notNull()
+    .references(() => user.id),
+  body: text("body"),
+});
+const boards = pgTable("boards", {
+  id: serial("id").primaryKey(),
+  ownerId: text("owner_id")
+    .notNull()
+    .references(() => user.id),
+});
 const seats = pgTable("seats", {
   id: serial("id").primaryKey(),
-  boardId: integer("board_id").notNull().references(() => boards.id),
-  userId: text("user_id").notNull().references(() => user.id),
+  boardId: integer("board_id")
+    .notNull()
+    .references(() => boards.id),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id),
 });
 
 async function setup(sent?: string[]) {
@@ -114,7 +133,10 @@ async function setup(sent?: string[]) {
         action: "transferOrDelete",
         after: ["seats"],
         resolve: async ({ row, userId, db: tx }) => {
-          const others = await (tx as typeof db).select().from(seats).where(eq(seats.boardId, row.id as number));
+          const others = await (tx as typeof db)
+            .select()
+            .from(seats)
+            .where(eq(seats.boardId, row.id as number));
           return others.some((s) => s.userId !== userId) ? "needs_decision" : "delete";
         },
       },
@@ -181,7 +203,9 @@ describe("better-auth plugin", () => {
     const boss = await signUp("boss@example.com", "admin");
     const carol = await signUp("carol@example.com");
     const { token } = await sp.preview(carol.id);
-    const result = (await auth.api.removeUser({ body: { userId: carol.id }, headers: confirmed(boss.headers, token) })) as { sandprint?: { receiptId: string } };
+    const result = (await auth.api.removeUser({ body: { userId: carol.id }, headers: confirmed(boss.headers, token) })) as {
+      sandprint?: { receiptId: string };
+    };
     expect(result.sandprint?.receiptId).toBe(erased[0]);
     expect(await count(`select count(*)::int as n from "user" where id = '${carol.id}'`)).toBe(0);
     expect(await count(`select count(*)::int as n from sandprint_erased`)).toBe(1);
@@ -192,9 +216,13 @@ describe("better-auth plugin", () => {
     const dawit = await signUp("dawit@example.com");
     const eden = await signUp("eden@example.com");
     const { token } = await auth.api.sandprintPreview({ headers: dawit.headers });
-    await client.exec(`insert into boards (owner_id) values ('${dawit.id}'); insert into seats (board_id, user_id) values (1, '${dawit.id}'), (1, '${eden.id}')`);
+    await client.exec(
+      `insert into boards (owner_id) values ('${dawit.id}'); insert into seats (board_id, user_id) values (1, '${dawit.id}'), (1, '${eden.id}')`,
+    );
 
-    await expect(auth.api.deleteUser({ body: { password: "a-long-password-123" }, headers: confirmed(dawit.headers, token) })).rejects.toMatchObject({ statusCode: 409 });
+    await expect(auth.api.deleteUser({ body: { password: "a-long-password-123" }, headers: confirmed(dawit.headers, token) })).rejects.toMatchObject({
+      statusCode: 409,
+    });
     expect(await count(`select count(*)::int as n from "user" where id = '${dawit.id}'`)).toBe(1);
     expect(await count(`select count(*)::int as n from session where user_id = '${dawit.id}'`)).toBe(1);
     expect(await count(`select count(*)::int as n from sandprint_receipts`)).toBe(0);

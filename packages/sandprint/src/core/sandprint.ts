@@ -114,7 +114,11 @@ function details(t: PlanItem): string {
 
 function summarize(plan: Omit<Plan, "summary">): string {
   const width = Math.max(5, ...plan.tables.map((t) => t.table.length), ...plan.services.map((s) => s.name.length));
-  const lines = [`User: ${Object.entries(plan.user).map(([k, v]) => `${k} ${String(v)}`).join(", ")}`];
+  const lines = [
+    `User: ${Object.entries(plan.user)
+      .map(([k, v]) => `${k} ${String(v)}`)
+      .join(", ")}`,
+  ];
   lines.push(...plan.tables.map((t) => `${t.table.padEnd(width)}  ${String(t.rows).padStart(6)} rows  ${t.action}${details(t)}`));
   for (const s of plan.services) {
     lines.push(`${s.name.padEnd(width)}  ${s.id ? "found".padStart(11) : "not linked".padStart(11)}  erase`);
@@ -138,7 +142,10 @@ function validate<L>(config: SandprintConfig<L>): void {
   if (config.user.clear !== undefined && (!Array.isArray(config.user.clear) || config.user.clear.some((c) => typeof c !== "string"))) {
     throw new ConfigError("user.clear must list column names of the user row");
   }
-  for (const [name, rule] of Object.entries(config.tables) as [string, { action: string; reason?: string; fields?: object; resolve?: unknown; link?: unknown; from?: unknown }][]) {
+  for (const [name, rule] of Object.entries(config.tables) as [
+    string,
+    { action: string; reason?: string; fields?: object; resolve?: unknown; link?: unknown; from?: unknown },
+  ][]) {
     if (!ACTIONS.has(rule.action)) {
       throw new ConfigError(`table "${name}" has action "${rule.action}". Choose delete, anonymize, keep or transferOrDelete`);
     }
@@ -238,7 +245,11 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
         const outcomes = [];
         for (const row of rows) outcomes.push(await rule.resolve({ row, userId, db: db.raw }));
         const stuck = outcomes.filter((o) => o === "needs_decision").length;
-        Object.assign(item, { rows: rows.length, transfer: outcomes.filter((o) => typeof o === "object").length, delete: outcomes.filter((o) => o === "delete").length });
+        Object.assign(item, {
+          rows: rows.length,
+          transfer: outcomes.filter((o) => typeof o === "object").length,
+          delete: outcomes.filter((o) => o === "delete").length,
+        });
         if (stuck > 0) blocked.push({ table, rows: stuck });
       } else if (value !== null && rule.action === "delete" && rule.storage) {
         const rows = await db.select(rule.link, value);
@@ -263,7 +274,15 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     return { ...plan, summary: summarize(plan) };
   }
 
-  async function applyRule(tx: DbTx<L>, table: string, value: string | null, userId: string, results: ReceiptPayload["tables"], jobs: Job[], receiptId: string) {
+  async function applyRule(
+    tx: DbTx<L>,
+    table: string,
+    value: string | null,
+    userId: string,
+    results: ReceiptPayload["tables"],
+    jobs: Job[],
+    receiptId: string,
+  ) {
     const rule = tables[table]!;
     const unlink = rule.from === undefined;
     if (value === null) {
@@ -376,7 +395,12 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
   }
 
   function finalPayload(payload: ReceiptPayload, jobs: (StoredJob & { note?: string })[]): ReceiptPayload {
-    const fromJobs = jobs.map((j) => ({ name: j.target, state: j.state, ref: j.state === "failed" ? undefined : (j.externalRef ?? undefined), note: j.note ?? j.lastError ?? undefined }));
+    const fromJobs = jobs.map((j) => ({
+      name: j.target,
+      state: j.state,
+      ref: j.state === "failed" ? undefined : (j.externalRef ?? undefined),
+      note: j.note ?? j.lastError ?? undefined,
+    }));
     const unchanged = payload.services.filter((s) => !jobs.some((j) => j.target === s.name));
     return { ...payload, services: [...unchanged, ...fromJobs] };
   }
@@ -432,7 +456,12 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
       };
 
       if (record) {
-        await store.insertReceipt({ id: receiptId, userHash, createdAt: payload.createdAt, receipt: JSON.stringify(signReceipt(payload, config.receipts.privateKey)) });
+        await store.insertReceipt({
+          id: receiptId,
+          userHash,
+          createdAt: payload.createdAt,
+          receipt: JSON.stringify(signReceipt(payload, config.receipts.privateKey)),
+        });
         await store.insertJobs(jobs.map((j) => j.stored));
         await store.markErased(userHash, payload.createdAt);
       }
@@ -450,7 +479,13 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     const claims = checkConfirm(config, userId, options.confirm);
     const { payload, jobs } = await eraseDatabase(userId, newReceiptId(), true, { reason: options.reason, previewedAt: claims.createdAt });
     await runJobs(store, jobs);
-    const receipt = signReceipt(finalPayload(payload, jobs.map((j) => ({ ...j.stored, note: (j as Job & { note?: string }).note }))), config.receipts.privateKey);
+    const receipt = signReceipt(
+      finalPayload(
+        payload,
+        jobs.map((j) => ({ ...j.stored, note: (j as Job & { note?: string }).note })),
+      ),
+      config.receipts.privateKey,
+    );
     await store.updateReceipt(receipt.id, JSON.stringify(receipt));
     return receipt;
   }
@@ -480,7 +515,13 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
         const all = await db.store.listJobs({ receiptId });
         const notes = new Map(jobs.map((j) => [j.stored.id, (j as Job & { note?: string }).note]));
         const { signature: _signature, ...payload } = JSON.parse(stored.receipt) as Receipt;
-        const receipt = signReceipt(finalPayload(payload, all.map((j) => ({ ...j, note: notes.get(j.id) }))), config.receipts.privateKey);
+        const receipt = signReceipt(
+          finalPayload(
+            payload,
+            all.map((j) => ({ ...j, note: notes.get(j.id) })),
+          ),
+          config.receipts.privateKey,
+        );
         await db.store.updateReceipt(receiptId, JSON.stringify(receipt));
       }
       statuses.push(await status(receiptId));
@@ -533,9 +574,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     for (const connector of services) {
       const id = connector.identify(userRow);
       if (!id) continue;
-      result.services[connector.name] = connector.export
-        ? await connector.export(id, ctx)
-        : { available: false, note: "this service has no export API" };
+      result.services[connector.name] = connector.export ? await connector.export(id, ctx) : { available: false, note: "this service has no export API" };
     }
     return result;
   }

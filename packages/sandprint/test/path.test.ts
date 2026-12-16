@@ -1,13 +1,13 @@
 import "reflect-metadata";
 import { PGlite } from "@electric-sql/pglite";
-import { drizzle } from "drizzle-orm/pglite";
 import { foreignKey, pgTable, text } from "drizzle-orm/pg-core";
+import { drizzle } from "drizzle-orm/pglite";
 import { Column, DataSource, Entity, JoinColumn, ManyToOne, PrimaryColumn } from "typeorm";
 import { describe, expect, it } from "vitest";
-import { defineSandprint } from "../src/index.js";
 import { generateSigningKeys } from "../src/core/receipt.js";
-import { drizzleAdapter, path } from "../src/drizzle/index.js";
 import { migrationSql } from "../src/core/store.js";
+import { drizzleAdapter, path } from "../src/drizzle/index.js";
+import { defineSandprint } from "../src/index.js";
 import { link as tlink, path as tpath, typeormAdapter } from "../src/typeorm/index.js";
 
 const keys = generateSigningKeys();
@@ -117,15 +117,24 @@ describe("paths with typeorm", () => {
   it("erases rows reached through relations and plain columns", async () => {
     const ds = new DataSource({ type: "sqljs", entities: [TUser, TChat, TMessage, TVote], synchronize: true, logging: false });
     await ds.initialize();
-    for (const statement of migrationSql("sqlite").split(";").filter((x) => x.trim())) await ds.query(statement);
+    for (const statement of migrationSql("sqlite")
+      .split(";")
+      .filter((x) => x.trim()))
+      await ds.query(statement);
     const u1 = { id: "u1" } as TUser;
     await ds.getRepository(TUser).save([{ id: "u1" }, { id: "u2" }]);
-    await ds.getRepository(TChat).save([{ id: "c1", user: u1 }, { id: "c2", user: { id: "u2" } as TUser }]);
+    await ds.getRepository(TChat).save([
+      { id: "c1", user: u1 },
+      { id: "c2", user: { id: "u2" } as TUser },
+    ]);
     await ds.getRepository(TMessage).save([
       { id: "m1", chat: { id: "c1" } as TChat, body: "hi" },
       { id: "m2", chat: { id: "c2" } as TChat, body: "other" },
     ]);
-    await ds.getRepository(TVote).save([{ id: "v1", messageId: "m1" }, { id: "v2", messageId: "m2" }]);
+    await ds.getRepository(TVote).save([
+      { id: "v1", messageId: "m1" },
+      { id: "v2", messageId: "m2" },
+    ]);
 
     const sandprint = defineSandprint({
       db: typeormAdapter(ds),
@@ -157,10 +166,19 @@ describe("paths with prisma", () => {
     const { prismaAdapter, link } = await import("../src/prisma/index.js");
     const calls: unknown[] = [];
     const delegate = {
-      count: async (args: unknown) => (calls.push(["count", args]), 2),
+      count: async (args: unknown) => {
+        calls.push(["count", args]);
+        return 2;
+      },
       findMany: async () => [],
-      updateMany: async (args: unknown) => (calls.push(["updateMany", args]), { count: 2 }),
-      deleteMany: async (args: unknown) => (calls.push(["deleteMany", args]), { count: 2 }),
+      updateMany: async (args: unknown) => {
+        calls.push(["updateMany", args]);
+        return { count: 2 };
+      },
+      deleteMany: async (args: unknown) => {
+        calls.push(["deleteMany", args]);
+        return { count: 2 };
+      },
     };
     const client = { message: delegate, $transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(client) };
     const db = prismaAdapter(client);

@@ -1,6 +1,6 @@
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint, createAuthMiddleware, getSessionFromCtx, sessionMiddleware } from "better-auth/api";
-import { checkConfirm, ConfirmationError, NeedsDecisionError, ReceiptNotFoundError, type Sandprint, UserNotFoundError } from "../core/sandprint.js";
+import { ConfirmationError, checkConfirm, NeedsDecisionError, ReceiptNotFoundError, type Sandprint, UserNotFoundError } from "../core/sandprint.js";
 import type { Action, Plan, Receipt } from "../core/types.js";
 
 export interface SandprintPluginOptions {
@@ -170,21 +170,17 @@ export function sandprint(instance: Sandprint, options: SandprintPluginOptions =
       sandprintPreview: createAuthEndpoint("/sandprint/preview", { method: "GET", use: [sessionMiddleware] }, async (ctx) => {
         return ctx.json(forEndUser(await instance.preview(ctx.context.session.user.id)));
       }),
-      sandprintExport: createAuthEndpoint(
-        "/sandprint/export",
-        { method: "POST", use: [sessionMiddleware] },
-        async (ctx) => {
-          if (options.export === false) throw new APIError("NOT_FOUND");
-          try {
-            const data = await instance.export(ctx.context.session.user.id);
-            ctx.setHeader("Content-Disposition", 'attachment; filename="my-data.json"');
-            return ctx.json(data);
-          } catch (error) {
-            if (error instanceof UserNotFoundError) throw new APIError("NOT_FOUND", { message: "No data found for this user" });
-            throw error;
-          }
-        },
-      ),
+      sandprintExport: createAuthEndpoint("/sandprint/export", { method: "POST", use: [sessionMiddleware] }, async (ctx) => {
+        if (options.export === false) throw new APIError("NOT_FOUND");
+        try {
+          const data = await instance.export(ctx.context.session.user.id);
+          ctx.setHeader("Content-Disposition", 'attachment; filename="my-data.json"');
+          return ctx.json(data);
+        } catch (error) {
+          if (error instanceof UserNotFoundError) throw new APIError("NOT_FOUND", { message: "No data found for this user" });
+          throw error;
+        }
+      }),
       sandprintStatus: createAuthEndpoint("/sandprint/status", { method: "GET" }, async (ctx) => {
         if (options.status === false) throw new APIError("NOT_FOUND");
         const id = (ctx.query as { id?: unknown } | undefined)?.id;
@@ -212,7 +208,10 @@ export interface BeforeDeleteOptions {
 
 export function sandprintBeforeDelete(instance: Sandprint, options: BeforeDeleteOptions = {}) {
   return async (user: { id: string }, context?: DeleteContext) => {
-    const receipt = await instance.erase(user.id, { reason: options.reason ?? "user deleted account", confirm: await confirmToken(instance, user.id, context) });
+    const receipt = await instance.erase(user.id, {
+      reason: options.reason ?? "user deleted account",
+      confirm: await confirmToken(instance, user.id, context),
+    });
     await options.onReceipt?.(receipt);
   };
 }

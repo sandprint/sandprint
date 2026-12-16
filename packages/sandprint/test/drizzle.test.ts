@@ -1,13 +1,13 @@
 import { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/pglite";
 import { pgTable, text } from "drizzle-orm/pg-core";
+import { drizzle } from "drizzle-orm/pglite";
 import { beforeEach, describe, expect, it } from "vitest";
-import { defineConnector, defineSandprint, NeedsDecisionError, UserNotFoundError } from "../src/index.js";
 import { generateSigningKeys, verifyReceipt } from "../src/core/receipt.js";
-import { drizzleAdapter } from "../src/drizzle/index.js";
 import { migrationSql } from "../src/core/store.js";
 import type { StorageTarget } from "../src/core/types.js";
+import { drizzleAdapter } from "../src/drizzle/index.js";
+import { defineConnector, defineSandprint, NeedsDecisionError, UserNotFoundError } from "../src/index.js";
 
 const users = pgTable("users", { id: text("id").primaryKey(), email: text("email"), stripeId: text("stripe_id") });
 const sessions = pgTable("sessions", { id: text("id").primaryKey(), userId: text("user_id").references(() => users.id) });
