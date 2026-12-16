@@ -247,6 +247,30 @@ describe("confirm before erase", () => {
     expect(await defineSandprint({ ...config }).erase("u1", { confirm: token })).toMatchObject({ verified: true });
   });
 
+  it("erases without a preview when asked to skip, and says so in the signed receipt", async () => {
+    const { client, db } = await setup();
+    const receipt = await build(db, { stuck: "delete" }).erase("u1", { confirm: "skip", reason: "nightly cleanup" });
+    expect(receipt).toMatchObject({ skippedPreview: true, reason: "nightly cleanup", verified: true });
+    expect(receipt.previewedAt).toBeUndefined();
+    expect(verifyReceipt(receipt, keys.publicKey)).toBe(true);
+    expect(verifyReceipt({ ...receipt, skippedPreview: undefined }, keys.publicKey)).toBe(false);
+    expect((await client.query("select count(*)::int as n from users where id = 'u1'")).rows[0]).toEqual({ n: 0 });
+  });
+
+  it("still stops on rows that need a decision when the preview is skipped", async () => {
+    const { client, db } = await setup();
+    await expect(build(db).erase("u1", { confirm: "skip" })).rejects.toThrow(/decision/i);
+    expect((await client.query("select count(*)::int as n from users")).rows[0]).toEqual({ n: 3 });
+    expect((await client.query("select count(*)::int as n from sandprint_receipts")).rows[0]).toEqual({ n: 0 });
+  });
+
+  it("does not mark a confirmed erase as skipped", async () => {
+    const { db } = await setup();
+    const sandprint = build(db, { stuck: "delete" });
+    const { token } = await sandprint.preview("u1");
+    expect((await sandprint.erase("u1", { confirm: token })).skippedPreview).toBeUndefined();
+  });
+
   it("returns the first receipt on a retry after the token expired", async () => {
     const { db } = await setup();
     const sandprint = build(db, { stuck: "delete" });

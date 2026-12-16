@@ -247,6 +247,9 @@ describe("better-auth plugin", () => {
     expect(JSON.stringify(preview)).not.toContain('"table"');
 
     await expect(auth.api.deleteUser({ body: { password: "a-long-password-123" }, headers: alice.headers })).rejects.toMatchObject({ statusCode: 403 });
+    await expect(auth.api.deleteUser({ body: { password: "a-long-password-123" }, headers: confirmed(alice.headers, "skip") })).rejects.toMatchObject({
+      statusCode: 403,
+    });
     expect(await count(`select count(*)::int as n from "user" where id = '${alice.id}'`)).toBe(1);
     expect(await count(`select count(*)::int as n from notes`)).toBe(2);
   });

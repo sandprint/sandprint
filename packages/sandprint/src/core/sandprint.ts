@@ -412,7 +412,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     return { ...payload, services: [...unchanged, ...fromJobs] };
   }
 
-  async function eraseDatabase(userId: string, receiptId: string, record: boolean, options: Pick<ReceiptPayload, "reason" | "previewedAt">) {
+  async function eraseDatabase(userId: string, receiptId: string, record: boolean, options: Pick<ReceiptPayload, "reason" | "previewedAt" | "skippedPreview">) {
     return db.transaction(async (tx) => {
       const store = storeOf(tx);
       const userRow = await loadUser(tx, userId);
@@ -455,6 +455,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
         userHash,
         createdAt: new Date().toISOString(),
         previewedAt: options.previewedAt,
+        skippedPreview: options.skippedPreview,
         reason: options.reason,
         tables: results,
         services: [...notLinked, ...jobs.map((j) => ({ name: j.stored.target, state: "pending" as const }))],
@@ -482,9 +483,10 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     const store = storeOf(db);
     const existing = await store.findReceiptByUser(userHash);
     if (existing) return JSON.parse(existing.receipt) as Receipt;
-    const claims = checkConfirm(config, userId, options.confirm);
+    const skippedPreview = options.confirm === "skip" ? true : undefined;
+    const previewedAt = skippedPreview ? undefined : checkConfirm(config, userId, options.confirm).createdAt;
 
-    const { payload, jobs } = await eraseDatabase(userId, newReceiptId(), true, { reason: options.reason, previewedAt: claims.createdAt });
+    const { payload, jobs } = await eraseDatabase(userId, newReceiptId(), true, { reason: options.reason, previewedAt, skippedPreview });
     await runJobs(store, jobs);
     const receipt = signReceipt(
       finalPayload(

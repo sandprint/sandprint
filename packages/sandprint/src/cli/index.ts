@@ -176,6 +176,10 @@ async function main(): Promise<number> {
         }
         if (command === "erase") {
           let confirm = values.confirm ?? null;
+          if (confirm === "skip") {
+            console.error(`The CLI does not skip the preview. Run "sandprint preview ${arg} --json" and pass its token with --confirm. Nothing was changed.`);
+            return 1;
+          }
           if (!confirm) {
             if (!process.stdin.isTTY) {
               console.error(`No terminal to confirm in. Run "sandprint preview ${arg} --json" and pass its token with --confirm. Nothing was changed.`);
