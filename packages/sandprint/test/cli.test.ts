@@ -64,6 +64,28 @@ describe("sandprint CLI", { timeout: 60_000 }, () => {
     expect(cli("--help").out).toContain("-v, --version");
   });
 
+  it("shows usage before it looks for a config", () => {
+    for (const [command, needs] of [
+      ["preview", "<user id>"],
+      ["erase", "<user id>"],
+      ["status", "<receipt id>"],
+    ]) {
+      expect(cli(command!, "--config", "missing.config.ts")).toMatchObject({ code: 1, err: `Usage: sandprint ${command} ${needs}\n` });
+    }
+    expect(cli("erase", "u1", "--confirm", "skip", "--config", "missing.config.ts")).toMatchObject({
+      code: 1,
+      err: expect.stringContaining("does not skip the preview"),
+    });
+  });
+
+  it("suggests the closest command for a typo, in one line", () => {
+    const hint = 'Run "npx sandprint --help" to see all commands.';
+    expect(cli("eras")).toMatchObject({ code: 1, err: `Unknown command "eras". Did you mean "erase"? ${hint}\n` });
+    expect(cli("preveiw").err).toContain('Did you mean "preview"?');
+    expect(cli("KEYGEN").err).toContain('Did you mean "keygen"?');
+    expect(cli("hello")).toMatchObject({ code: 1, err: `Unknown command "hello". ${hint}\n` });
+  });
+
   it("previews a user with who they are and a token", () => {
     const text = cli("preview", "u1");
     expect(text.code).toBe(0);

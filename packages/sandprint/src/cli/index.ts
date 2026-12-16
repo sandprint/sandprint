@@ -51,6 +51,32 @@ Options
   -h, --help                      Print this help
 `;
 
+const COMMANDS = ["keygen", "verify", "init", "check", "migrate", "preview", "erase", "status", "resume", "erased", "replay"];
+
+const USAGE: Record<string, string> = { preview: "<user id>", erase: "<user id>", status: "<receipt id>" };
+
+function distance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      current[j] = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    previous = current;
+  }
+  return previous[b.length]!;
+}
+
+function closest(input: string): string | undefined {
+  const word = input.toLowerCase();
+  let best: { name: string; score: number } | undefined;
+  for (const name of COMMANDS) {
+    const score = distance(word, name);
+    if (score <= Math.max(1, Math.floor(name.length / 3)) && (!best || score < best.score)) best = { name, score };
+  }
+  return best?.name;
+}
+
 async function main(): Promise<number> {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
@@ -165,16 +191,21 @@ async function main(): Promise<number> {
     case "resume":
     case "erased":
     case "replay": {
+      const needs = USAGE[command];
+      if (needs && !arg) {
+        console.error(`Usage: sandprint ${command} ${needs}`);
+        return 1;
+      }
+      if (command === "erase" && values.confirm === "skip") {
+        console.error(`The CLI does not skip the preview. Run "sandprint preview ${arg} --json" and pass its token with --confirm. Nothing was changed.`);
+        return 1;
+      }
       const { findConfig, loadSandprint } = await import("../check/index.js");
       const cwd = process.cwd();
       const sandprint = await loadSandprint(cwd, findConfig(cwd, values.config));
       const db = sandprint.config.db;
       await db.connect?.();
       try {
-        if ((command === "preview" || command === "erase") && !arg) {
-          console.error(`Usage: sandprint ${command} <user id>`);
-          return 1;
-        }
         if (command === "preview") {
           const plan = await sandprint.preview(arg!);
           if (values.json) {
@@ -187,10 +218,6 @@ async function main(): Promise<number> {
         }
         if (command === "erase") {
           let confirm = values.confirm ?? null;
-          if (confirm === "skip") {
-            console.error(`The CLI does not skip the preview. Run "sandprint preview ${arg} --json" and pass its token with --confirm. Nothing was changed.`);
-            return 1;
-          }
           if (!confirm) {
             if (!process.stdin.isTTY) {
               console.error(`No terminal to confirm in. Run "sandprint preview ${arg} --json" and pass its token with --confirm. Nothing was changed.`);
@@ -216,11 +243,7 @@ async function main(): Promise<number> {
           return 0;
         }
         if (command === "status") {
-          if (!arg) {
-            console.error("Usage: sandprint status <receipt id>");
-            return 1;
-          }
-          console.log(JSON.stringify(await sandprint.status(arg), null, 2));
+          console.log(JSON.stringify(await sandprint.status(arg!), null, 2));
           return 0;
         }
         if (command === "resume") {
@@ -245,7 +268,8 @@ async function main(): Promise<number> {
       }
     }
     default: {
-      console.error(`Unknown command "${command}".\n\n${HELP}`);
+      const guess = closest(command);
+      console.error(`Unknown command "${command}".${guess ? ` Did you mean "${guess}"?` : ""} Run "npx sandprint --help" to see all commands.`);
       return 1;
     }
   }

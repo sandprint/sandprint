@@ -6,9 +6,16 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 
 ## [Unreleased]
 
+## [0.0.12] - 2026-12-17
+
 ### Added
 
 - CLI: `npx sandprint --version` (or `-v`) prints the version.
+
+### Changed
+
+- CLI: `preview`, `erase` and `status` show their usage when the id is missing, before looking for your config.
+- CLI: an unknown command prints one line, with the closest command when it looks like a typo, instead of the whole help.
 
 ## [0.0.11] - 2026-12-17
 
@@ -118,7 +125,8 @@ Test release.
 
 - First test release: core engine (`preview`, `erase`, `export`, signed receipts), Drizzle and Prisma adapters, and Stripe, S3, PostHog and Resend connectors. Not ready for production use.
 
-[Unreleased]: https://github.com/sandprint/sandprint/compare/v0.0.11...HEAD
+[Unreleased]: https://github.com/sandprint/sandprint/compare/v0.0.12...HEAD
+[0.0.12]: https://github.com/sandprint/sandprint/compare/v0.0.11...v0.0.12
 [0.0.11]: https://github.com/sandprint/sandprint/compare/v0.0.10...v0.0.11
 [0.0.10]: https://github.com/sandprint/sandprint/compare/v0.0.7...v0.0.10
 [0.0.7]: https://github.com/sandprint/sandprint/compare/v0.0.6...v0.0.7
