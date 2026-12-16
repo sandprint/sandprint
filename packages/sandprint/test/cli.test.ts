@@ -129,5 +129,15 @@ describe("sandprint CLI", { timeout: 60_000 }, () => {
     expect(JSON.parse(cli("erase", "u1", "--confirm", token).out).id).toBe(receipt.id);
     expect(cli("preview", "u1")).toMatchObject({ code: 1, err: expect.stringMatching(/no user/i) });
     expect(JSON.parse(cli("preview", "u2", "--json").out).tables[0].rows).toBe(1);
+
+    const clean = cli("scan", "u1", "--value", "abebe@example.com");
+    expect(clean.code).toBe(0);
+    expect(clean.out).toContain("Skipped, shorter than 4 characters: id.");
+    expect(clean.out).toContain("Nothing found.");
+
+    const left = cli("scan", "u2");
+    expect(left.code).toBe(1);
+    expect(left.out).toMatch(/users\.email\s+email\s+1 row/);
+    expect(JSON.parse(cli("scan", "u2", "--json").out).found).toEqual([{ table: "users", column: "email", value: "email", rows: 1 }]);
   });
 });

@@ -36,6 +36,8 @@ Commands
   erase <user id>                 Erase a selected user's data. Shows the preview and asks you to type the user id
     --reason <text>               Saved in the receipt
     --confirm <token>             The token from "sandprint preview". Needed when there is no terminal to ask in
+  scan <user id> [--json]         Search every text and JSON column for the user's id and user.show values
+    --value <text>                Also search for this value, like an old email (repeatable)
   status <receipt id>             Show a receipt and the state of its service jobs
   resume                          Finish service jobs that are pending or failed
   erased [--since <date>]         Print the list of erased users (hashed ids) as JSON. Save it with your backups
@@ -43,7 +45,7 @@ Commands
     --from <erased.json>          The list saved by "sandprint erased". Default: the list in your database
     --since <date>                Only users erased on or after this date, usually the backup date
     --services                    Also call outside services again
-  preview, erase, status, resume, erased and replay load your config, so the signing key must be in the environment.
+  preview, erase, scan, status, resume, erased and replay load your config, so the signing key must be in the environment.
     --config <path>               Default: sandprint.config.ts
 
 Options
@@ -51,9 +53,9 @@ Options
   -h, --help                      Print this help
 `;
 
-const COMMANDS = ["keygen", "verify", "init", "check", "migrate", "preview", "erase", "status", "resume", "erased", "replay"];
+const COMMANDS = ["keygen", "verify", "init", "check", "migrate", "preview", "erase", "scan", "status", "resume", "erased", "replay"];
 
-const USAGE: Record<string, string> = { preview: "<user id>", erase: "<user id>", status: "<receipt id>" };
+const USAGE: Record<string, string> = { preview: "<user id>", erase: "<user id>", scan: "<user id>", status: "<receipt id>" };
 
 function distance(a: string, b: string): number {
   let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -97,6 +99,7 @@ async function main(): Promise<number> {
       config: { type: "string" },
       reason: { type: "string" },
       confirm: { type: "string" },
+      value: { type: "string", multiple: true },
       print: { type: "boolean" },
       json: { type: "boolean" },
       force: { type: "boolean" },
@@ -187,6 +190,7 @@ async function main(): Promise<number> {
     }
     case "preview":
     case "erase":
+    case "scan":
     case "status":
     case "resume":
     case "erased":
@@ -242,6 +246,25 @@ async function main(): Promise<number> {
           console.log(JSON.stringify(await sandprint.erase(arg!, { reason: values.reason, confirm }), null, 2));
           return 0;
         }
+        if (command === "scan") {
+          const result = await sandprint.scan(arg!, { values: values.value });
+          if (values.json) {
+            console.log(JSON.stringify(result, null, 2));
+            return result.found.length > 0 ? 1 : 0;
+          }
+          console.log(`Searched ${result.searched.columns} text columns in ${result.searched.tables} tables for: ${result.values.join(", ") || "nothing"}.`);
+          if (result.skipped.length > 0)
+            console.log(`Skipped, shorter than 4 characters: ${result.skipped.join(", ")}. Pass a longer value with --value, like the email.`);
+          if (result.found.length === 0) {
+            console.log("Nothing found.");
+            return 0;
+          }
+          const width = Math.max(...result.found.map((h) => `${h.table}.${h.column}`.length));
+          console.log("\nFound:");
+          for (const h of result.found)
+            console.log(`  ${`${h.table}.${h.column}`.padEnd(width)}  ${h.value.padEnd(10)}  ${h.rows} ${h.rows === 1 ? "row" : "rows"}`);
+          return 1;
+        }
         if (command === "status") {
           console.log(JSON.stringify(await sandprint.status(arg!), null, 2));
           return 0;
@@ -286,5 +309,5 @@ main()
     },
   )
   .finally(() => {
-    if (["preview", "erase", "status", "resume", "erased", "replay"].includes(process.argv[2] ?? "")) setTimeout(() => process.exit(), 100).unref();
+    if (["preview", "erase", "scan", "status", "resume", "erased", "replay"].includes(process.argv[2] ?? "")) setTimeout(() => process.exit(), 100).unref();
   });

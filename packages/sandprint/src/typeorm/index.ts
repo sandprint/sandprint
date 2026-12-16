@@ -192,6 +192,17 @@ export function typeormAdapter(dataSource: DataSource): DbAdapter<TypeOrmRuleLin
   return {
     ...makeTx(dataSource.manager),
     describe: describeLink,
+    get sql() {
+      const type = dataSource.options.type as string;
+      const dialect: "postgres" | "mysql" | "sqlite" | undefined = ["postgres", "cockroachdb", "aurora-postgres"].includes(type)
+        ? "postgres"
+        : ["mysql", "mariadb", "aurora-mysql"].includes(type)
+          ? "mysql"
+          : ["sqlite", "better-sqlite3", "sqljs", "capacitor", "cordova", "expo", "nativescript", "react-native"].includes(type)
+            ? "sqlite"
+            : undefined;
+      return dialect ? { dialect, run: runner(dataSource.manager) } : undefined;
+    },
     transaction: (fn) => dataSource.transaction((manager) => fn(makeTx(manager))),
     async connect() {
       if (!dataSource.isInitialized) await dataSource.initialize();

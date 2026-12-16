@@ -6,6 +6,10 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 
 ## [Unreleased]
 
+### Added
+
+- `scan(userId, { values })` and `npx sandprint scan <user id>`: search every text, JSON and UUID column in the database for the user's id and `user.show` values, like the email, and list the table, column and row count of each match. Use it after erasing a test user to find copies your rules missed. It returns labels and counts, never the values. Works on Postgres, MySQL and SQLite with all three adapters.
+
 ### Changed
 
 - README, docs and SECURITY.md name the maintainer and a contact email, and say what Sandprint does not cover: copies in JSON or free text, columns with no link, logs and backups.

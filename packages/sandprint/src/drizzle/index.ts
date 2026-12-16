@@ -228,6 +228,7 @@ export function drizzleAdapter(input: DrizzleLike): DbAdapter<DrizzleLink> {
   return {
     ...makeTx(db),
     describe: describeLink,
+    sql: { dialect: dialectOf(db), run: runner(db, dialectOf(db)) },
     transaction: (fn) => db.transaction((tx) => fn(makeTx(tx))),
   };
 }
