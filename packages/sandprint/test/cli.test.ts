@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -57,13 +57,6 @@ afterAll(() => {
 });
 
 describe("sandprint CLI", { timeout: 60_000 }, () => {
-  it("prints the version with --version and -v", async () => {
-    const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string };
-    expect(cli("--version")).toMatchObject({ code: 0, out: `${version}\n` });
-    expect(cli("-v")).toMatchObject({ code: 0, out: `${version}\n` });
-    expect(cli("--help").out).toContain("-v, --version");
-  });
-
   it("previews a user with who they are and a token", () => {
     const text = cli("preview", "u1");
     expect(text.code).toBe(0);
