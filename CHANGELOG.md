@@ -14,6 +14,8 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 - better-auth: `GET /api/auth/sandprint/preview` shows the signed-in user what will happen to their data, in plain words, with the token.
 - CLI: `npx sandprint preview <user id>` and `npx sandprint erase <user id>`. `erase` shows the preview and asks you to type the user id, or takes `--confirm <token>` when there is no terminal.
 - Receipts record `previewedAt`, when the confirmed preview was made.
+- `concurrency` in the config: how many outside services and file stores an erase calls at the same time. Default 4. Set it to 1 to call them one after another.
+- Tests for the CLI `preview` and `erase` commands.
 - Issue and pull request templates, a Code of Conduct and this changelog.
 - Biome for linting and formatting, test coverage and an OpenSSF Scorecard check in CI.
 
@@ -24,6 +26,10 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 - Calling `erase` again for a user who is already erased returns the first receipt, even after the token expired.
 - `preview` counts rows first and only reads rows for `transferOrDelete` and storage tables when the user has some. Tables are checked in parallel.
 - The demo shows the preview on its own page before asking for the password.
+- `transferOrDelete` calls `resolve()` for every row first, the same way `preview` does, and only then changes rows. It deletes the rows in one query and moves them with one query per new owner, 500 rows at a time. Before, it made one query per row.
+- Outside services and file stores are called 4 at a time instead of one after another. The receipt still lists them in config order.
+- **Breaking for custom adapters:** `DbAdapter.byKey(link, row, key)` is now `byKeys(link, rows, key)` and matches many rows. The Drizzle, Prisma and TypeORM adapters are updated.
+- The engine code is split into smaller files. Imports from `sandprint` do not change.
 
 ### Fixed
 
