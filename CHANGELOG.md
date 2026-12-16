@@ -8,6 +8,12 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 
 ### Added
 
+- `preview()` returns a signed `token` that works for 15 minutes, plus `expiresAt`, the user's `show` columns, and a `blocked` list of rows that need a decision. No token is given while anything is blocked.
+- `ConfirmationError` with the codes `missing`, `invalid`, `user`, `expired` and `rules`. Nothing changes when the token is refused.
+- Receipts record `previewedAt`, the time of the preview the user confirmed.
+- `label` on a rule and `user.show` in the config, to explain a preview in plain words.
+- CLI: `sandprint preview <user id>` and `sandprint erase <user id>`. `erase` shows the preview and asks you to type the user id, or takes `--confirm <token>` when there is no terminal.
+- better-auth: `GET /sandprint/preview` shows the signed-in user what will happen to their data, with a token. The typed client gets `authClient.sandprint.preview()`.
 - Issue and pull request templates, a Code of Conduct and this changelog.
 - Biome for linting and formatting, test coverage and an OpenSSF Scorecard check in CI.
 - `preview` shows who the user is (`user.show`), plain names for each kind of data (`label`), why rows are kept, which fields are cleared, how many files go, and rows that block the erase. It returns a token that confirms the erase for 15 minutes.
@@ -24,6 +30,13 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 ### Fixed
 
 - CLI commands that load your config now exit after an error, instead of hanging.
+
+### Changed
+
+- **Breaking:** `erase(userId, { confirm })` needs the token from `preview()`. A token stops working after 15 minutes, for another user, or when the rules change (actions, links, order, keys, the user rule, storage or services).
+- **Breaking:** better-auth: deleting an account and admin `removeUser` need the token in the `x-sandprint-confirm` header. Without it the request fails with 403, and no deletion email is sent. The email link itself, and deletes by other plugins, erase without the header.
+- Calling `erase` again for a user who is already erased returns the first receipt, even after the token expired.
+- `preview` counts rows first and only reads rows for `transferOrDelete` and storage tables when the user has some. Tables are checked in parallel.
 
 ## [0.0.10] - 2026-12-12
 

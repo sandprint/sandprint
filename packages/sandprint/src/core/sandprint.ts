@@ -237,33 +237,35 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
   async function preview(id: string | number): Promise<Plan> {
     const userId = String(id);
     const userRow = await loadUser(db, userId);
-    const planTables: PlanItem[] = [];
     const blocked: Plan["blocked"] = [];
-    for (const table of [...before, ...owned]) {
-      const rule = tables[table]!;
-      const value = target(table, userId, userRow);
-      const item: PlanItem = { table, label: rule.label, action: rule.action, rows: 0 };
-      if (rule.action === "keep") Object.assign(item, { reason: rule.reason, cleared: rule.strip });
-      if (rule.action === "anonymize") item.cleared = Object.keys(rule.fields);
-      if (value !== null && rule.action === "transferOrDelete") {
-        const rows = await db.select(rule.link, value);
-        const outcomes = [];
-        for (const row of rows) outcomes.push(await rule.resolve({ row, userId, db: db.raw }));
-        const stuck = outcomes.filter((o) => o === "needs_decision").length;
-        Object.assign(item, {
-          rows: rows.length,
-          transfer: outcomes.filter((o) => typeof o === "object").length,
-          delete: outcomes.filter((o) => o === "delete").length,
-        });
-        if (stuck > 0) blocked.push({ table, rows: stuck });
-      } else if (value !== null && rule.action === "delete" && rule.storage) {
-        const rows = await db.select(rule.link, value);
-        Object.assign(item, { rows: rows.length, files: rule.storage.keys(rows).length });
-      } else if (value !== null) {
+    const planTables = await Promise.all(
+      [...before, ...owned].map(async (table): Promise<PlanItem> => {
+        const rule = tables[table]!;
+        const value = target(table, userId, userRow);
+        const item: PlanItem = { table, label: rule.label, action: rule.action, rows: 0 };
+        if (rule.action === "keep") Object.assign(item, { reason: rule.reason, cleared: rule.strip });
+        if (rule.action === "anonymize") item.cleared = Object.keys(rule.fields);
+        if (value === null) return item;
         item.rows = await db.count(rule.link, value);
-      }
-      planTables.push(item);
-    }
+        if (item.rows === 0) return item;
+        if (rule.action === "transferOrDelete") {
+          const outcomes = [];
+          for (const row of await db.select(rule.link, value)) outcomes.push(await rule.resolve({ row, userId, db: db.raw }));
+          const stuck = outcomes.filter((o) => o === "needs_decision").length;
+          Object.assign(item, {
+            rows: outcomes.length,
+            transfer: outcomes.filter((o) => typeof o === "object").length,
+            delete: outcomes.filter((o) => o === "delete").length,
+          });
+          if (stuck > 0) blocked.push({ table, rows: stuck });
+        } else if (rule.action === "delete" && rule.storage) {
+          const rows = await db.select(rule.link, value);
+          Object.assign(item, { rows: rows.length, files: rule.storage.keys(rows).length });
+        }
+        return item;
+      }),
+    );
+    blocked.sort((a, b) => planTables.findIndex((t) => t.table === a.table) - planTables.findIndex((t) => t.table === b.table));
     planTables.push({ table: "user", action: "delete", rows: 1 });
     const now = Date.now();
     const expiresAt = blocked.length === 0 ? new Date(now + CONFIRM_MINUTES * 60_000).toISOString() : null;

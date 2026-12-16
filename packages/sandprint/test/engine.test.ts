@@ -264,6 +264,30 @@ describe("confirm before erase", () => {
     await expect(sandprint.preview("u1")).rejects.toThrow(/no user/i);
   });
 
+  it("does not load rows or run resolve for tables where the user has none", async () => {
+    const { db } = await setup();
+    let calls = 0;
+    const base = build(db, { stuck: "delete" });
+    const workspacesRule = base.config.tables.workspaces as { resolve: (input: unknown) => Promise<unknown> };
+    const counted = defineSandprint({
+      ...base.config,
+      tables: {
+        ...base.config.tables,
+        workspaces: {
+          ...base.config.tables.workspaces!,
+          resolve: (input: never) => {
+            calls++;
+            return workspacesRule.resolve(input);
+          },
+        } as never,
+      },
+    });
+    const plan = await counted.preview("u3");
+    expect(plan.tables.find((t) => t.table === "workspaces")).toEqual({ table: "workspaces", action: "transferOrDelete", rows: 0 });
+    expect(calls).toBe(0);
+    expect(plan.token).not.toBeNull();
+  });
+
   it("gives no token when a row needs a decision", async () => {
     const { db } = await setup();
     const plan = await build(db).preview("u1");
