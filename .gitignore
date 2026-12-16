@@ -5,6 +5,13 @@ coverage
 .env.*
 .DS_Store
 *.log
+*.tgz
+*.pem
+.vscode
+.idea
+/package-lock.json
+/packages/*/package-lock.json
+yarn.lock
 
 packages/sandprint/test/.tmp-init
 packages/sandprint/test/.demo
@@ -16,3 +23,16 @@ packages/sandprint/test/.tmp-check
 packages/sandprint/test/.tmp-prisma
 packages/sandprint/README.md
 packages/sandprint/LICENSE
+
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+GEMINI.md
+.cursor/
+.cursorrules
+.windsurf/
+.windsurfrules
+.aider*
+.codex/
+.github/copilot-instructions.md
