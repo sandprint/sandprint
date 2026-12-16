@@ -166,12 +166,16 @@ function validate<L>(config: SandprintConfig<L>): void {
 const CONFIRM_MINUTES = 15;
 
 function rulesOf<L>(config: SandprintConfig<L>): string {
+  const describe = (link: L) => config.db.describe?.(link) ?? null;
   const tables = Object.fromEntries(
     Object.entries(config.tables).map(([name, rule]) => [
       name,
       {
+        link: describe(rule.link),
         action: rule.action,
         from: rule.from,
+        after: rule.after,
+        key: rule.action === "transferOrDelete" ? rule.key : undefined,
         reason: rule.action === "keep" ? rule.reason : undefined,
         strip: rule.action === "keep" ? rule.strip : undefined,
         fields: rule.action === "anonymize" ? Object.keys(rule.fields) : undefined,
@@ -180,7 +184,8 @@ function rulesOf<L>(config: SandprintConfig<L>): string {
       },
     ]),
   );
-  return fingerprint({ tables, services: (config.services ?? []).map((s) => s.name) });
+  const user = { link: describe(config.user.link), clear: config.user.clear };
+  return fingerprint({ user, tables, services: (config.services ?? []).map((s) => s.name) });
 }
 
 export function checkConfirm<L>(config: SandprintConfig<L>, userId: string, token: string | null): ConfirmClaims {
@@ -475,8 +480,8 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     const store = storeOf(db);
     const existing = await store.findReceiptByUser(userHash);
     if (existing) return JSON.parse(existing.receipt) as Receipt;
-
     const claims = checkConfirm(config, userId, options.confirm);
+
     const { payload, jobs } = await eraseDatabase(userId, newReceiptId(), true, { reason: options.reason, previewedAt: claims.createdAt });
     await runJobs(store, jobs);
     const receipt = signReceipt(

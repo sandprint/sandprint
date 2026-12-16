@@ -111,6 +111,7 @@ export function prismaAdapter(client: PrismaLike): DbAdapter<PrismaLink> {
   const provider = internals._activeProvider;
   return {
     ...makeTx(client, dataModel, provider),
+    describe: (l) => `${l.model}.${l.field}`,
     transaction: (fn) => client.$transaction((tx) => fn(makeTx(tx, dataModel, provider)), { maxWait: 10_000, timeout: 120_000 }),
     close: async () => {
       await (client as { $disconnect?: () => Promise<void> }).$disconnect?.();

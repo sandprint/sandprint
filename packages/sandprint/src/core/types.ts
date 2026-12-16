@@ -22,6 +22,7 @@ export interface DbTx<L> {
 
 export interface DbAdapter<L> extends DbTx<L> {
   transaction<T>(fn: (tx: DbTx<L>) => Promise<T>): Promise<T>;
+  describe?(link: L): string;
   connect?(): Promise<void>;
   close?(): Promise<void>;
 }

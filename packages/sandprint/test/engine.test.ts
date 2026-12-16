@@ -230,18 +230,38 @@ describe("confirm before erase", () => {
     expect((await client.query("select count(*)::int as n from sandprint_receipts")).rows[0]).toEqual({ n: 0 });
   });
 
-  it("returns the first receipt for an erased user, even after the token expired", async () => {
+  it("refuses an old token when a link, the order or the user rule changed", async () => {
+    const { client, db } = await setup();
+    const sandprint = build(db, { stuck: "delete" });
+    const { token } = await sandprint.preview("u1");
+    const { config } = sandprint;
+    const changes = [
+      { ...config, tables: { ...config.tables, sessions: { ...config.tables.sessions!, link: sessions.id } } },
+      { ...config, tables: { ...config.tables, sessions: { ...config.tables.sessions!, after: ["workspaces"] } } },
+      { ...config, user: { ...config.user, clear: ["avatarId"] } },
+    ];
+    for (const changed of changes) {
+      await expect(defineSandprint(changed).erase("u1", { confirm: token })).rejects.toMatchObject({ code: "rules" });
+    }
+    expect((await client.query("select count(*)::int as n from users")).rows[0]).toEqual({ n: 3 });
+    expect(await defineSandprint({ ...config }).erase("u1", { confirm: token })).toMatchObject({ verified: true });
+  });
+
+  it("returns the first receipt on a retry after the token expired", async () => {
     const { db } = await setup();
     const sandprint = build(db, { stuck: "delete" });
     const { token } = await sandprint.preview("u1");
     const first = await sandprint.erase("u1", { confirm: token });
+
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.now() + 16 * 60_000);
+    vi.setSystemTime(Date.now() + 60 * 60_000);
     try {
+      expect(await sandprint.erase("u1", { confirm: token })).toEqual(first);
       expect(await sandprint.erase("u1", { confirm: null })).toEqual(first);
     } finally {
       vi.useRealTimers();
     }
+    await expect(sandprint.preview("u1")).rejects.toThrow(/no user/i);
   });
 
   it("gives no token when a row needs a decision", async () => {
