@@ -105,6 +105,11 @@ export function prismaModel(models: PrismaModel[]): ModelTable[] {
           primary: argument(f.attributes, "id") !== undefined || idFields.includes(f.name),
           boolean: f.type === "Boolean" && !f.list,
           notNull: !f.optional && !f.list,
+          indexed:
+            argument(f.attributes, "id") !== undefined ||
+            argument(f.attributes, "unique") !== undefined ||
+            idFields[0] === f.name ||
+            model.blockAttributes.some((a) => /^@@(index|unique|id)\(\s*(fields:\s*)?\[\s*(\w+)/.exec(a)?.[3] === f.name),
         })),
       foreignKeys: [],
     });

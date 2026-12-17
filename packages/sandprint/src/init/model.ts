@@ -8,6 +8,7 @@ export interface ModelColumn {
   primary: boolean;
   boolean?: boolean;
   notNull?: boolean;
+  indexed?: boolean;
 }
 
 export interface ModelTable {
@@ -56,6 +57,7 @@ export interface SchemaTable {
   dbName: string;
   columns: string[];
   personal: string[];
+  unindexed?: string[];
 }
 
 export interface Analysis {
@@ -569,6 +571,7 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
     dbName: t.dbName,
     columns: t.columns.map((c) => c.key),
     personal: t.columns.filter((c) => isPersonal(c, t)).map((c) => c.key),
+    unindexed: t.columns.filter((c) => c.indexed === false).map((c) => c.key),
   }));
   return {
     users: { source: users.source, ref: users.ref, dbName: users.dbName, idColumn, ...(clear.length > 0 ? { clear } : {}) },

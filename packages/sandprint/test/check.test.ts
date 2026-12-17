@@ -171,3 +171,19 @@ describe("check and the salt", () => {
     expect(saltIssues("")).toEqual([]);
   });
 });
+
+describe("check warnings about indexes", () => {
+  it("lists link columns with no index, without failing check", async () => {
+    const { warnings } = await import("../src/check/index.js");
+    const { index } = await import("drizzle-orm/pg-core");
+    const members = pgTable("members", { id: text("id").primaryKey() });
+    const notes = pgTable("notes", { id: text("id").primaryKey(), memberId: text("member_id").references(() => members.id), editedById: text("edited_by_id") });
+    const tags = pgTable("tags", { id: text("id").primaryKey(), memberId: text("member_id").references(() => members.id) }, (t) => [
+      index("tags_member").on(t.memberId),
+    ]);
+    const found = warnings(analyzeSchema([{ importPath: "./schema", module: { members, notes, tags } }]));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ table: "notes" });
+    expect(found[0]!.message).toContain("notes.memberId, notes.editedById have no index");
+  });
+});

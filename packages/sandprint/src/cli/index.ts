@@ -185,6 +185,8 @@ async function main(): Promise<number> {
         dataSource: values["data-source"],
         users: values.users,
       });
+      for (const warning of result.warnings ?? []) console.log(`warning: ${warning.message}`);
+      if ((result.warnings ?? []).length > 0) console.log("");
       if (result.issues.length === 0) {
         console.log("No issues. Every table linked to users and every personal data column has a rule.");
         return 0;

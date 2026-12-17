@@ -22,6 +22,7 @@ export interface CheckIssue {
 export interface CheckResult {
   configFile: string;
   issues: CheckIssue[];
+  warnings?: CheckIssue[];
 }
 
 const CONFIG_FILES = ["sandprint.config.ts", "sandprint.config.mts", "sandprint.config.js", "sandprint.config.mjs"];
@@ -263,12 +264,30 @@ export function compare(config: SandprintConfig<unknown>, analysis: Analysis, te
   return issues;
 }
 
+export function warnings(analysis: Analysis): CheckIssue[] {
+  const issues: CheckIssue[] = [];
+  const unindexed = new Map<string, string[]>();
+  for (const t of analysis.tables) {
+    if (t.linkKind === "owned" || t.linkKind === "path") continue;
+    if (analysis.schema.find((s) => s.dbName === t.dbName)?.unindexed?.includes(t.linkColumn))
+      unindexed.set(t.dbName, [...(unindexed.get(t.dbName) ?? []), t.linkColumn]);
+  }
+  for (const [table, columns] of unindexed) {
+    issues.push({
+      table,
+      message: `${table}.${columns.join(`, ${table}.`)} ${columns.length === 1 ? "has" : "have"} no index. Each erase reads the whole table to find the user's rows, and holds locks while it does. Add an index, or set a statement timeout for erase jobs`,
+    });
+  }
+
+  return issues;
+}
+
 export async function runCheck(options: CheckOptions): Promise<CheckResult> {
   const configFile = findConfig(options.cwd, options.config);
   const config = await loadConfig(options.cwd, configFile);
   const usersTarget = target(firstStep(config.user?.link));
   const { analysis } = await analyzeProject({ ...options, users: options.users ?? usersTarget?.name });
-  return { configFile, issues: compare(config, analysis, readFileSync(configFile, "utf8")) };
+  return { configFile, issues: compare(config, analysis, readFileSync(configFile, "utf8")), warnings: warnings(analysis) };
 }
 
 export function formatIssues(result: CheckResult, cwd: string, github = false): string {
