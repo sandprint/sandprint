@@ -127,6 +127,7 @@ export interface SandprintConfig<L> {
   user: { link: L; clear?: string[]; show?: string[] };
   tables: Record<string, TableRule<L>>;
   services?: Connector[];
+  beforeCommit?(input: { db: unknown; userId: string; receipt: ReceiptPayload; replay: boolean }): Promise<void> | void;
   receipts: {
     privateKey: string;
     salt: string;

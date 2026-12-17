@@ -342,6 +342,8 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
           version: VERSION,
         };
 
+        await config.beforeCommit?.({ db: tx.raw, userId, receipt: payload, replay: !record });
+
         if (record) {
           await store.insertReceipt({
             id: receiptId,
