@@ -290,68 +290,72 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
   }
 
   async function eraseDatabase(userId: string, receiptId: string, record: boolean, options: Pick<ReceiptPayload, "reason" | "previewedAt" | "skippedPreview">) {
-    return db.transaction(async (tx) => {
-      const store = storeOf(tx);
-      const userRow = await loadUser(tx, userId);
-      const results: ReceiptPayload["tables"] = [];
-      const jobs: Job[] = [];
-      if (user.clear?.length) await tx.update(user.link, userId, Object.fromEntries(user.clear.map((c) => [c, null])));
+    return db.transaction(
+      async (tx) => {
+        const store = storeOf(tx);
+        await tx.lock?.(user.link, userId);
+        const userRow = await loadUser(tx, userId);
+        const results: ReceiptPayload["tables"] = [];
+        const jobs: Job[] = [];
+        if (user.clear?.length) await tx.update(user.link, userId, Object.fromEntries(user.clear.map((c) => [c, null])));
 
-      for (const table of before) await applyRule(tx, table, userId, userId, results, jobs, receiptId);
-      results.push({ table: "user", action: "delete", rows: await tx.delete(user.link, userId) });
-      for (const table of owned) await applyRule(tx, table, target(table, userId, userRow), userId, results, jobs, receiptId);
+        for (const table of before) await applyRule(tx, table, userId, userId, results, jobs, receiptId);
+        results.push({ table: "user", action: "delete", rows: await tx.delete(user.link, userId) });
+        for (const table of owned) await applyRule(tx, table, target(table, userId, userRow), userId, results, jobs, receiptId);
 
-      const leftovers: { table: string; rows: number }[] = [];
-      for (const table of [...before, ...owned]) {
-        const rule = tables[table]!;
-        const value = target(table, userId, userRow);
-        const unlinked = rule.from === undefined && (rule.action === "anonymize" || rule.action === "keep") && !rule.keepLink;
-        if (value !== null && (rule.action === "delete" || rule.action === "transferOrDelete" || unlinked)) {
-          const rows = await tx.count(rule.link, value);
-          if (rows > 0) leftovers.push({ table, rows });
+        const leftovers: { table: string; rows: number }[] = [];
+        for (const table of [...before, ...owned]) {
+          const rule = tables[table]!;
+          const value = target(table, userId, userRow);
+          const unlinked = rule.from === undefined && (rule.action === "anonymize" || rule.action === "keep") && !rule.keepLink;
+          if (value !== null && (rule.action === "delete" || rule.action === "transferOrDelete" || unlinked)) {
+            const rows = await tx.count(rule.link, value);
+            if (rows > 0) leftovers.push({ table, rows });
+          }
         }
-      }
-      const userLeft = await tx.count(user.link, userId);
-      if (userLeft > 0) leftovers.push({ table: "user", rows: userLeft });
-      if (leftovers.length > 0) throw new VerificationError(leftovers);
+        const userLeft = await tx.count(user.link, userId);
+        if (userLeft > 0) leftovers.push({ table: "user", rows: userLeft });
+        if (leftovers.length > 0) throw new VerificationError(leftovers);
 
-      const notLinked: ReceiptPayload["services"] = [];
-      for (const connector of services) {
-        const id = connector.identify(userRow) ?? null;
-        if (!id) {
-          notLinked.push({ name: connector.name, state: "confirmed", note: "user not linked to this service" });
-          continue;
+        const notLinked: ReceiptPayload["services"] = [];
+        for (const connector of services) {
+          const id = connector.identify(userRow) ?? null;
+          if (!id) {
+            notLinked.push({ name: connector.name, state: "confirmed", note: "user not linked to this service" });
+            continue;
+          }
+          const stored = newJob(receiptId, connector.name, "service", String(id), null);
+          jobs.push({ stored, run: jobRunner(stored) });
         }
-        const stored = newJob(receiptId, connector.name, "service", String(id), null);
-        jobs.push({ stored, run: jobRunner(stored) });
-      }
 
-      const userHash = hashUserId(userId, config.receipts.salt);
-      const payload: ReceiptPayload = {
-        id: receiptId,
-        userHash,
-        createdAt: new Date().toISOString(),
-        previewedAt: options.previewedAt,
-        skippedPreview: options.skippedPreview,
-        reason: options.reason,
-        tables: results,
-        services: [...notLinked, ...jobs.map((j) => ({ name: j.stored.target, state: "pending" as const }))],
-        verified: true,
-        version: VERSION,
-      };
-
-      if (record) {
-        await store.insertReceipt({
+        const userHash = hashUserId(userId, config.receipts.salt);
+        const payload: ReceiptPayload = {
           id: receiptId,
           userHash,
-          createdAt: payload.createdAt,
-          receipt: JSON.stringify(signReceipt(payload, config.receipts.privateKey)),
-        });
-        await store.insertJobs(jobs.map((j) => j.stored));
-        await store.markErased(userHash, payload.createdAt);
-      }
-      return { payload, jobs };
-    });
+          createdAt: new Date().toISOString(),
+          previewedAt: options.previewedAt,
+          skippedPreview: options.skippedPreview,
+          reason: options.reason,
+          tables: results,
+          services: [...notLinked, ...jobs.map((j) => ({ name: j.stored.target, state: "pending" as const }))],
+          verified: true,
+          version: VERSION,
+        };
+
+        if (record) {
+          await store.insertReceipt({
+            id: receiptId,
+            userHash,
+            createdAt: payload.createdAt,
+            receipt: JSON.stringify(signReceipt(payload, config.receipts.privateKey)),
+          });
+          await store.insertJobs(jobs.map((j) => j.stored));
+          await store.markErased(userHash, payload.createdAt);
+        }
+        return { payload, jobs };
+      },
+      config.isolation ? { isolation: config.isolation } : undefined,
+    );
   }
 
   async function erase(id: string | number, options: EraseOptions = { confirm: null }): Promise<Receipt> {

@@ -18,10 +18,11 @@ export interface DbTx<L> {
   delete(link: L, userId: string): Promise<number>;
   byKeys(link: L, rows: Row[], key?: string[]): L;
   values(link: L): Promise<unknown[]>;
+  lock?(link: L, userId: string): Promise<void>;
 }
 
 export interface DbAdapter<L> extends DbTx<L> {
-  transaction<T>(fn: (tx: DbTx<L>) => Promise<T>): Promise<T>;
+  transaction<T>(fn: (tx: DbTx<L>) => Promise<T>, options?: { isolation?: "serializable" }): Promise<T>;
   describe?(link: L): string;
   sql?: { dialect: "postgres" | "mysql" | "sqlite"; run(text: string, params: unknown[]): Promise<Row[]> };
   connect?(): Promise<void>;
@@ -133,6 +134,7 @@ export interface SandprintConfig<L> {
   };
   retries?: number;
   concurrency?: number;
+  isolation?: "serializable";
   fetch?: typeof fetch;
   check?: {
     ignore?: Record<string, string>;

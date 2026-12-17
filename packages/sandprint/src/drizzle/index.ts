@@ -15,7 +15,7 @@ interface DrizzleDb {
   select(fields?: Record<string, unknown>): Query;
   update(table: Table): Query;
   delete(table: Table): Query;
-  transaction<T>(fn: (tx: DrizzleDb) => Promise<T>): Promise<T>;
+  transaction<T>(fn: (tx: DrizzleDb) => Promise<T>, config?: { isolationLevel?: string }): Promise<T>;
 }
 
 export interface DrizzleLike {
@@ -165,6 +165,12 @@ function makeTx(db: DrizzleDb): DbTx<DrizzleLink> {
     return inner;
   }
 
+  async function lock(link: DrizzleLink, userId: string): Promise<void> {
+    if (dialect === "sqlite" || isKeyed(link) || isPath(link)) return;
+    const query = db.select({ value: sql`1` }).from(tableOf(link)).where(eq(link, userId)) as unknown as { for(strength: "update"): Promise<unknown> };
+    await query.for("update");
+  }
+
   async function countRows(link: DrizzleLink, userId: string): Promise<number> {
     const rows = (await db.select({ value: count() }).from(tableOf(link)).where(condition(link, userId))) as { value: number | string }[];
     return Number(rows[0]?.value ?? 0);
@@ -176,6 +182,7 @@ function makeTx(db: DrizzleDb): DbTx<DrizzleLink> {
   }
 
   return {
+    lock,
     raw: db,
     store: sqlStore(runner(db, dialect)),
     count: countRows,
@@ -229,6 +236,7 @@ export function drizzleAdapter(input: DrizzleLike): DbAdapter<DrizzleLink> {
     ...makeTx(db),
     describe: describeLink,
     sql: { dialect: dialectOf(db), run: runner(db, dialectOf(db)) },
-    transaction: (fn) => db.transaction((tx) => fn(makeTx(tx))),
+    transaction: (fn, options) =>
+      db.transaction((tx) => fn(makeTx(tx)), options?.isolation && dialectOf(db) !== "sqlite" ? { isolationLevel: options.isolation } : undefined),
   };
 }

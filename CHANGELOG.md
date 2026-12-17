@@ -13,6 +13,10 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 ### Changed
 
 - README, docs and SECURITY.md name the maintainer and a contact email, and say what Sandprint does not cover: copies in JSON or free text, columns with no link, logs and backups.
+- Erase locks the user row first (`SELECT ... FOR UPDATE`) on Postgres and MySQL. App writes that lock the same user, like an insert with a foreign key to the user, wait until the erase is done. Before, they could land in the middle and fail the erase, or stay behind after it. Custom adapters can add `lock(link, userId)`.
+- `isolation: "serializable"` in the config runs the erase in a serializable transaction on Postgres and MySQL.
+- CI runs the lock tests against a real Postgres.
+
 ### Fixed
 
 - TypeORM: soft-deleted rows (entities with `@DeleteDateColumn`) are now counted, read and checked. Before, preview and receipts counted only active rows, and `transferOrDelete` and storage rules left soft-deleted rows and their files behind. A user who is soft-deleted can now be erased too.

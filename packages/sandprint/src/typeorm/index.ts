@@ -137,6 +137,13 @@ function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
     raw: manager,
     store: sqlStore(runner(manager)),
     count,
+    async lock(l, userId) {
+      const type = manager.connection.options.type as string;
+      if (!["postgres", "cockroachdb", "aurora-postgres", "mysql", "mariadb", "aurora-mysql"].includes(type)) return;
+      const { meta } = resolve(manager, first(l));
+      const { where, params } = condition(l, `${quote("t")}.`, userId);
+      await manager.createQueryBuilder(meta.target, "t").withDeleted().select("1", "locked").where(where, params).setLock("pessimistic_write").getRawMany();
+    },
     async select(l, userId) {
       const { meta } = resolve(manager, first(l));
       const { where, params } = condition(l, `${quote("t")}.`, userId);
@@ -204,7 +211,12 @@ export function typeormAdapter(dataSource: DataSource): DbAdapter<TypeOrmRuleLin
             : undefined;
       return dialect ? { dialect, run: runner(dataSource.manager) } : undefined;
     },
-    transaction: (fn) => dataSource.transaction((manager) => fn(makeTx(manager))),
+    transaction: (fn, options) => {
+      const sqlite = ["sqlite", "better-sqlite3", "sqljs", "capacitor", "cordova", "expo", "nativescript", "react-native"].includes(dataSource.options.type);
+      return options?.isolation && !sqlite
+        ? dataSource.transaction("SERIALIZABLE", (manager) => fn(makeTx(manager)))
+        : dataSource.transaction((manager) => fn(makeTx(manager)));
+    },
     async connect() {
       if (!dataSource.isInitialized) await dataSource.initialize();
     },

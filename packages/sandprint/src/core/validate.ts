@@ -12,6 +12,9 @@ export function validate<L>(config: SandprintConfig<L>): void {
   if (config.concurrency !== undefined && !(Number.isInteger(config.concurrency) && config.concurrency >= 1)) {
     throw new ConfigError("concurrency must be a whole number, 1 or more");
   }
+  if (config.isolation !== undefined && config.isolation !== "serializable") {
+    throw new ConfigError('isolation must be "serializable" or left out');
+  }
   for (const [name, rule] of Object.entries(config.tables) as [
     string,
     { action: string; reason?: string; fields?: object; resolve?: unknown; link?: unknown; from?: unknown },
