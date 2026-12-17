@@ -102,6 +102,7 @@ function makeTx(client: unknown, dataModel: DataModel | undefined, provider: str
     lock,
     raw: client,
     store: sqlStore(runner(client, provider)),
+    sql: prismaDialect(provider) ? { dialect: prismaDialect(provider)!, run: runner(client, provider) } : undefined,
     count: (l, userId) => delegate(l.model).count({ where: where(l, userId) }),
     select: (l, userId) => delegate(l.model).findMany({ where: where(l, userId) }),
     async update(l, userId, values, options) {
@@ -148,7 +149,6 @@ export function prismaAdapter(client: PrismaLike): DbAdapter<PrismaLink> {
   return {
     ...makeTx(client, dataModel, provider),
     describe: (l) => `${l.model}.${l.field}${l.filter ? ` where ${JSON.stringify(l.filter)}` : ""}`,
-    sql: prismaDialect(provider) ? { dialect: prismaDialect(provider)!, run: runner(client, provider) } : undefined,
     filter(l, where) {
       if (l.match || l.filter) throw new Error("Sandprint: where can only be used on a link()");
       const fields = dataModel?.models[l.model]?.fields;

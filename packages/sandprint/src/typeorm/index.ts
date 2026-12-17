@@ -165,6 +165,17 @@ function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
   return {
     raw: manager,
     store: sqlStore(runner(manager)),
+    get sql() {
+      const type = manager.connection.options.type as string;
+      const dialect: "postgres" | "mysql" | "sqlite" | undefined = ["postgres", "cockroachdb", "aurora-postgres"].includes(type)
+        ? "postgres"
+        : ["mysql", "mariadb", "aurora-mysql"].includes(type)
+          ? "mysql"
+          : ["sqlite", "better-sqlite3", "sqljs", "capacitor", "cordova", "expo", "nativescript", "react-native"].includes(type)
+            ? "sqlite"
+            : undefined;
+      return dialect ? { dialect, run: runner(manager) } : undefined;
+    },
     count,
     async lock(l, userId) {
       const type = manager.connection.options.type as string;
@@ -229,17 +240,6 @@ export function typeormAdapter(dataSource: DataSource): DbAdapter<TypeOrmRuleLin
   return {
     ...makeTx(dataSource.manager),
     describe: describeLink,
-    get sql() {
-      const type = dataSource.options.type as string;
-      const dialect: "postgres" | "mysql" | "sqlite" | undefined = ["postgres", "cockroachdb", "aurora-postgres"].includes(type)
-        ? "postgres"
-        : ["mysql", "mariadb", "aurora-mysql"].includes(type)
-          ? "mysql"
-          : ["sqlite", "better-sqlite3", "sqljs", "capacitor", "cordova", "expo", "nativescript", "react-native"].includes(type)
-            ? "sqlite"
-            : undefined;
-      return dialect ? { dialect, run: runner(dataSource.manager) } : undefined;
-    },
     filter(l, where) {
       if (isKeyed(l) || isFiltered(l)) throw new Error("Sandprint: where can only be used on a link() or path()");
       return { sandprintFiltered: { base: l, where } };

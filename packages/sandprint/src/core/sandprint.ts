@@ -309,7 +309,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     userId: string,
     receiptId: string,
     record: boolean,
-    options: Pick<ReceiptPayload, "reason" | "previewedAt" | "skippedPreview"> & { expected?: Record<string, number> },
+    options: Pick<ReceiptPayload, "reason" | "previewedAt" | "skippedPreview"> & { expected?: Record<string, number>; scan?: { values?: string[] } },
   ) {
     return db.transaction(
       async (tx) => {
@@ -345,6 +345,15 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
         if (userLeft > 0) leftovers.push({ table: "user", rows: userLeft });
         if (leftovers.length > 0) throw new VerificationError(leftovers);
 
+        let verification: ReceiptPayload["verification"] = { scope: "rules" };
+        if (options.scan) {
+          if (!tx.sql) throw new ConfigError("erase with scan needs an adapter that can run SQL on Postgres, MySQL or SQLite");
+          const found = await scanDatabase(tx.sql, scanValues(userId, userRow, options.scan.values).used);
+          const left = found.found.filter((hit) => !allowedLeftover(hit));
+          if (left.length > 0) throw new VerificationError(left.map((hit) => ({ table: `${hit.table}.${hit.column} (${hit.value})`, rows: hit.rows })));
+          verification = { scope: "database", tables: found.tables, columns: found.columns };
+        }
+
         const notLinked: ReceiptPayload["services"] = [];
         for (const connector of services) {
           const id = connector.identify(userRow) ?? null;
@@ -367,6 +376,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
           tables: results,
           services: [...notLinked, ...jobs.map((j) => ({ name: j.stored.target, state: "pending" as const }))],
           verified: true,
+          verification,
           version: VERSION,
         };
 
@@ -403,6 +413,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
       previewedAt: claims?.createdAt,
       skippedPreview,
       expected: options.strict ? (claims?.counts ?? {}) : undefined,
+      scan: options.scan ? (options.scan === true ? {} : options.scan) : undefined,
     });
     await runJobs(store, jobs);
     const receipt = signReceipt(
@@ -484,21 +495,37 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     return results;
   }
 
-  async function scan(id: string | number, options: { values?: string[] } = {}): Promise<ScanResult> {
-    if (!db.sql) throw new ConfigError("scan() needs an adapter that can run SQL on Postgres, MySQL or SQLite");
-    const userId = String(id);
+  function scanValues(userId: string, row: Row | null, extra: string[] = []) {
     const candidates: { label: string; value: string }[] = [{ label: "id", value: userId }];
-    const row = await loadUser(db, userId).catch((error: unknown) => {
-      if (error instanceof UserNotFoundError) return null;
-      throw error;
-    });
     for (const column of user.show ?? []) {
       const value = row?.[column];
       if (typeof value === "string" || typeof value === "number") candidates.push({ label: column, value: String(value) });
     }
-    for (const [i, value] of (options.values ?? []).entries()) candidates.push({ label: `value ${i + 1}`, value });
+    for (const [i, value] of extra.entries()) candidates.push({ label: `value ${i + 1}`, value });
     const used = candidates.filter((c) => c.value.trim().length >= MIN_SCAN_LENGTH);
-    const skipped = candidates.filter((c) => !used.includes(c)).map((c) => c.label);
+    return { used, skipped: candidates.filter((c) => !used.includes(c)).map((c) => c.label) };
+  }
+
+  const keptLinks = new Set(
+    Object.values(tables)
+      .filter((rule) => (rule.action === "keep" || rule.action === "anonymize") && rule.keepLink)
+      .map((rule) => db.route?.(rule.link).table)
+      .filter((name): name is string => Boolean(name)),
+  );
+  const allowedLeftover = (hit: { table: string; column: string }) => {
+    const ignore = config.check?.ignore ?? {};
+    const name = hit.table.includes(".") ? hit.table.slice(hit.table.lastIndexOf(".") + 1) : hit.table;
+    return [hit.table, name].some((t) => t in ignore || `${t}.${hit.column}` in ignore || keptLinks.has(t));
+  };
+
+  async function scan(id: string | number, options: { values?: string[] } = {}): Promise<ScanResult> {
+    if (!db.sql) throw new ConfigError("scan() needs an adapter that can run SQL on Postgres, MySQL or SQLite");
+    const userId = String(id);
+    const row = await loadUser(db, userId).catch((error: unknown) => {
+      if (error instanceof UserNotFoundError) return null;
+      throw error;
+    });
+    const { used, skipped } = scanValues(userId, row, options.values);
     const result = await scanDatabase(db.sql, used);
     return {
       createdAt: new Date().toISOString(),

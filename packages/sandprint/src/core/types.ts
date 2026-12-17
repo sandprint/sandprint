@@ -19,12 +19,12 @@ export interface DbTx<L> {
   byKeys(link: L, rows: Row[], key?: string[]): L;
   values(link: L): Promise<unknown[]>;
   lock?(link: L, userId: string): Promise<void>;
+  sql?: { dialect: "postgres" | "mysql" | "sqlite"; run(text: string, params: unknown[]): Promise<Row[]> };
 }
 
 export interface DbAdapter<L> extends DbTx<L> {
   transaction<T>(fn: (tx: DbTx<L>) => Promise<T>, options?: { isolation?: "serializable" }): Promise<T>;
   describe?(link: L): string;
-  sql?: { dialect: "postgres" | "mysql" | "sqlite"; run(text: string, params: unknown[]): Promise<Row[]> };
   route?(link: L): { table: string; through: string[] };
   filter?(link: L, where: Record<string, WhereValue>): L;
   connect?(): Promise<void>;
@@ -179,6 +179,7 @@ export interface ReceiptPayload {
   tables: { table: string; action: Action | "transferred"; rows: number; reason?: string; stripped?: string[] }[];
   services: { name: string; state: ServiceState; ref?: string; note?: string }[];
   verified: boolean;
+  verification?: { scope: "rules" | "database"; tables?: number; columns?: number };
   version: string;
 }
 
@@ -190,6 +191,7 @@ export interface EraseOptions {
   reason?: string;
   confirm: string | null | "skip";
   strict?: boolean;
+  scan?: boolean | { values?: string[] };
 }
 
 export interface ReceiptStatus {

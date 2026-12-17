@@ -210,6 +210,7 @@ function makeTx(db: DrizzleDb): DbTx<DrizzleLink> {
     lock,
     raw: db,
     store: sqlStore(runner(db, dialect)),
+    sql: { dialect, run: runner(db, dialect) },
     count: countRows,
     async select(link, userId) {
       return (await db.select().from(tableOf(link)).where(condition(link, userId))) as Row[];
@@ -260,7 +261,6 @@ export function drizzleAdapter(input: DrizzleLike): DbAdapter<DrizzleLink> {
   return {
     ...makeTx(db),
     describe: describeLink,
-    sql: { dialect: dialectOf(db), run: runner(db, dialectOf(db)) },
     filter: (link, where) => {
       if (isKeyed(link) || isFiltered(link)) throw new Error("Sandprint: where can only be used on a column or path() link");
       return { sandprintFiltered: { base: link, where } };

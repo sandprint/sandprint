@@ -13,6 +13,7 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 - `beforeCommit({ db, userId, receipt, replay })` in the config runs inside the erase transaction, after the check. The app can write its own audit record there, and if the hook throws, the whole erase rolls back.
 - `isolation: "serializable"` in the config runs the erase in a serializable transaction on Postgres and MySQL.
 - CI runs the lock tests against a real Postgres.
+- Receipts say what was checked: `verification: { scope: "rules" }`. With `erase(id, { confirm, scan: true })` or `erase --scan`, erase also searches every text, JSON and UUID column inside the transaction, before the commit. It rolls back and names the table and column if the user's id or `user.show` values are left anywhere, except where `check.ignore` or a `keepLink` rule allows it. The receipt then says `scope: "database"`, and the scope is signed.
 - `where` on a rule, for example `where: { entityType: "user" }`, limits it to rows with those column values. Use it for columns that hold different kinds of ids depending on another column, so user 42 and organization 42 are not mixed up. `null` matches empty values. It applies to the rule's own table, works with Drizzle, Prisma and TypeORM, and is part of the token. Custom adapters can add `filter(link, where)`.
 - `erase(id, { confirm, strict: true })` and `erase --strict` stop with `ConfirmationError` code `"changed"` when rows were added or removed since the preview. The token now holds the row count of each rule.
 
