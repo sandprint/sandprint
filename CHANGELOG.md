@@ -9,10 +9,6 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 ### Added
 
 - `scan(userId, { values })` and `npx sandprint scan <user id>`: search every text, JSON and UUID column in the database for the user's id and `user.show` values, like the email, and list the table, column and row count of each match. Use it after erasing a test user to find copies your rules missed. It returns labels and counts, never the values. Works on Postgres, MySQL and SQLite with all three adapters.
-
-### Changed
-
-- README, docs and SECURITY.md name the maintainer and a contact email, and say what Sandprint does not cover: copies in JSON or free text, columns with no link, logs and backups.
 - Erase locks the user row first (`SELECT ... FOR UPDATE`) on Postgres and MySQL. App writes that lock the same user, like an insert with a foreign key to the user, wait until the erase is done. Before, they could land in the middle and fail the erase, or stay behind after it. Custom adapters can add `lock(link, userId)`.
 - `beforeCommit({ db, userId, receipt, replay })` in the config runs inside the erase transaction, after the check. The app can write its own audit record there, and if the hook throws, the whole erase rolls back.
 - `isolation: "serializable"` in the config runs the erase in a serializable transaction on Postgres and MySQL.
@@ -22,6 +18,7 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 
 ### Changed
 
+- README, docs and SECURITY.md name the maintainer and a contact email, and say what Sandprint does not cover: copies in JSON or free text, columns with no link, logs and backups.
 - `init` makes a rule for every column that can hold the user's id, not one per table. A table with `created_by_id`, `updated_by_id` and `deleted_by_id` gets three rules, named like `documents.updatedById`, and the users table gets rules for its own columns like `invited_by_id`. Columns named like `*_by_id`, `*_by` with a past-tense verb, or `actor_id` count, with or without a foreign key.
 - `init` no longer keeps the link to the user in audit tables. They keep the rows and clear the user reference. When that column cannot be empty, the rule says `decide`. Only names like `audit`, `log`, `trail` and `history` count as audit tables now, so tables like `processing_activities` or `events` are treated as normal data.
 - `init` marks a kept rule `decide` when its link column cannot be empty, since clearing it would fail.
