@@ -26,6 +26,7 @@ export interface DbAdapter<L> extends DbTx<L> {
   describe?(link: L): string;
   sql?: { dialect: "postgres" | "mysql" | "sqlite"; run(text: string, params: unknown[]): Promise<Row[]> };
   route?(link: L): { table: string; through: string[] };
+  filter?(link: L, where: Record<string, WhereValue>): L;
   connect?(): Promise<void>;
   close?(): Promise<void>;
 }
@@ -70,8 +71,11 @@ export interface StorageTarget {
   erase(keys: string[]): Promise<ServiceResult>;
 }
 
+export type WhereValue = string | number | boolean | null;
+
 interface BaseRule<L> {
   link: L;
+  where?: Record<string, WhereValue>;
   after?: string[];
   from?: string;
   label?: string;

@@ -11,6 +11,7 @@ export function rulesOf<L>(config: SandprintConfig<L>): string {
       name,
       {
         link: describe(rule.link),
+        where: rule.where,
         action: rule.action,
         from: rule.from,
         after: rule.after,

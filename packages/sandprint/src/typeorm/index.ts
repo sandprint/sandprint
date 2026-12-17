@@ -1,7 +1,7 @@
 import type { DataSource, EntityManager, EntityMetadata, EntityTarget, ObjectLiteral } from "typeorm";
 import type { ColumnMetadata } from "typeorm/metadata/ColumnMetadata.js";
 import { numbered, type RunSql, sqlStore } from "../core/store.js";
-import type { DbAdapter, DbTx, Row } from "../core/types.js";
+import type { DbAdapter, DbTx, Row, WhereValue } from "../core/types.js";
 
 export interface TypeOrmLink {
   entity: EntityTarget<ObjectLiteral>;
@@ -16,7 +16,19 @@ export interface TypeOrmKeyed {
   readonly sandprintKeyed: { base: TypeOrmRuleLink; properties: string[]; rows: unknown[][] };
 }
 
-export type TypeOrmRuleLink = TypeOrmLink | TypeOrmPath | TypeOrmKeyed;
+export interface TypeOrmFiltered {
+  readonly sandprintFiltered: { base: TypeOrmLink | TypeOrmPath; where: Record<string, WhereValue> };
+}
+
+export type TypeOrmRuleLink = TypeOrmLink | TypeOrmPath | TypeOrmKeyed | TypeOrmFiltered;
+
+function isFiltered(l: TypeOrmRuleLink): l is TypeOrmFiltered {
+  return Boolean((l as TypeOrmFiltered).sandprintFiltered);
+}
+
+function unfiltered(l: TypeOrmRuleLink): TypeOrmRuleLink {
+  return isFiltered(l) ? l.sandprintFiltered.base : l;
+}
 
 export function link(entity: EntityTarget<ObjectLiteral>, column: string): TypeOrmLink {
   return { entity, column };
@@ -35,6 +47,7 @@ function entityName(entity: EntityTarget<ObjectLiteral>): string {
 
 function describeLink(l: TypeOrmRuleLink): string {
   if ("sandprintKeyed" in l) return describeLink(l.sandprintKeyed.base);
+  if ("sandprintFiltered" in l) return `${describeLink(l.sandprintFiltered.base)} where ${JSON.stringify(l.sandprintFiltered.where)}`;
   const steps = "sandprintPath" in l ? l.sandprintPath : [l];
   return steps.map((s) => `${entityName(s.entity)}.${s.column}`).join(" > ");
 }
@@ -79,15 +92,31 @@ function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
 
   function first(l: TypeOrmRuleLink): TypeOrmLink {
     if (isKeyed(l)) return first(l.sandprintKeyed.base);
+    if (isFiltered(l)) return first(l.sandprintFiltered.base);
     return isPath(l) ? l.sandprintPath[0]! : l;
   }
 
   function direct(l: TypeOrmRuleLink): TypeOrmLink | null {
-    const base = isKeyed(l) ? l.sandprintKeyed.base : l;
-    return isPath(base) || isKeyed(base) ? null : base;
+    const base = unfiltered(isKeyed(l) ? l.sandprintKeyed.base : l);
+    return isPath(base) || isKeyed(base) || isFiltered(base) ? null : base;
   }
 
   function condition(l: TypeOrmRuleLink, prefix: string, userId: string): { where: string; params: Row } {
+    if (isFiltered(l)) {
+      const { base, where } = l.sandprintFiltered;
+      const inner = condition(base, prefix, userId);
+      const { meta } = resolve(manager, first(base));
+      const params: Row = { ...inner.params };
+      const parts = Object.entries(where).map(([property, value], i) => {
+        const column = meta.findColumnWithPropertyPath(property);
+        if (!column) throw new Error(`Sandprint: where uses "${property}", which is not a column of "${meta.name}"`);
+        const name = `${prefix}${quote(column.databaseName)}`;
+        if (value === null) return `${name} IS NULL`;
+        params[`sandprintWhere${i}`] = value;
+        return `${name} = :sandprintWhere${i}`;
+      });
+      return { where: `(${inner.where}) AND ${parts.join(" AND ")}`, params };
+    }
     if (isKeyed(l)) {
       const { meta } = resolve(manager, first(l));
       const params: Row = {};
@@ -211,8 +240,12 @@ export function typeormAdapter(dataSource: DataSource): DbAdapter<TypeOrmRuleLin
             : undefined;
       return dialect ? { dialect, run: runner(dataSource.manager) } : undefined;
     },
+    filter(l, where) {
+      if (isKeyed(l) || isFiltered(l)) throw new Error("Sandprint: where can only be used on a link() or path()");
+      return { sandprintFiltered: { base: l, where } };
+    },
     route(l) {
-      const base = isKeyed(l) ? l.sandprintKeyed.base : l;
+      const base = unfiltered(isKeyed(l) ? l.sandprintKeyed.base : l);
       const steps = (isPath(base) ? base.sandprintPath : [base]) as TypeOrmLink[];
       const name = (s: TypeOrmLink) => (dataSource.hasMetadata(s.entity) ? dataSource.getMetadata(s.entity).tableName : entityName(s.entity));
       return { table: name(steps[0]!), through: steps.slice(1).map(name) };

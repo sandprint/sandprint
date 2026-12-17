@@ -17,8 +17,15 @@ export function validate<L>(config: SandprintConfig<L>): void {
   }
   for (const [name, rule] of Object.entries(config.tables) as [
     string,
-    { action: string; reason?: string; fields?: object; resolve?: unknown; link?: unknown; from?: unknown },
+    { action: string; reason?: string; fields?: object; resolve?: unknown; link?: unknown; from?: unknown; where?: unknown },
   ][]) {
+    if (rule.where !== undefined) {
+      const entries = rule.where && typeof rule.where === "object" && !Array.isArray(rule.where) ? Object.entries(rule.where) : null;
+      if (!entries || entries.length === 0) throw new ConfigError(`table "${name}" has where, but it is not an object of column values`);
+      const bad = entries.find(([, value]) => value !== null && !["string", "number", "boolean"].includes(typeof value));
+      if (bad) throw new ConfigError(`table "${name}" has where.${bad[0]}, which must be a string, number, boolean or null`);
+      if (!config.db.filter) throw new ConfigError(`table "${name}" has where, but this database adapter does not support it`);
+    }
     if (!ACTIONS.has(rule.action)) {
       throw new ConfigError(`table "${name}" has action "${rule.action}". Choose delete, anonymize, keep or transferOrDelete`);
     }

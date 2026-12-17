@@ -5,6 +5,7 @@ export interface PrismaLink {
   model: string;
   field: string;
   match?: Row;
+  filter?: Row;
 }
 
 type Delegate = {
@@ -73,12 +74,14 @@ function makeTx(client: unknown, dataModel: DataModel | undefined, provider: str
     return userId;
   };
 
-  const where = (l: PrismaLink, userId: string): Row =>
-    l.match ??
-    (l.field
-      .split(".")
-      .reverse()
-      .reduce<unknown>((inner, key) => ({ [key]: inner }), value(l, userId)) as Row);
+  const where = (l: PrismaLink, userId: string): Row => ({
+    ...(l.match ??
+      (l.field
+        .split(".")
+        .reverse()
+        .reduce<unknown>((inner, key) => ({ [key]: inner }), value(l, userId)) as Row)),
+    ...l.filter,
+  });
 
   const direct = (l: PrismaLink) => !l.field.includes(".");
 
@@ -144,8 +147,16 @@ export function prismaAdapter(client: PrismaLike): DbAdapter<PrismaLink> {
   const provider = internals._activeProvider;
   return {
     ...makeTx(client, dataModel, provider),
-    describe: (l) => `${l.model}.${l.field}`,
+    describe: (l) => `${l.model}.${l.field}${l.filter ? ` where ${JSON.stringify(l.filter)}` : ""}`,
     sql: prismaDialect(provider) ? { dialect: prismaDialect(provider)!, run: runner(client, provider) } : undefined,
+    filter(l, where) {
+      if (l.match || l.filter) throw new Error("Sandprint: where can only be used on a link()");
+      const fields = dataModel?.models[l.model]?.fields;
+      for (const key of Object.keys(where)) {
+        if (fields && !fields.some((f) => f.name === key)) throw new Error(`Sandprint: where uses "${key}", which is not a field of "${l.model}"`);
+      }
+      return { ...l, filter: where };
+    },
     route(l) {
       const through: string[] = [];
       let current = l.model;

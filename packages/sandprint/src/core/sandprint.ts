@@ -70,7 +70,10 @@ interface Job {
 
 export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
   if (!(globalThis as Record<symbol, unknown>)[CHECK_MODE]) validate(config);
-  const { db, tables, user } = config;
+  const { db, user } = config;
+  const tables = Object.fromEntries(
+    Object.entries(config.tables).map(([name, rule]) => [name, rule.where && db.filter ? { ...rule, link: db.filter(rule.link, rule.where) } : rule]),
+  ) as typeof config.tables;
   const services: Connector[] = config.services ?? [];
   const routes = db.route ? Object.fromEntries(Object.entries(tables).map(([name, rule]) => [name, db.route!(rule.link)])) : {};
   const changesLink = (rule: TableRule<L>) =>
