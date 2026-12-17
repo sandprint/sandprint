@@ -57,6 +57,17 @@ afterAll(() => {
 });
 
 describe("sandprint CLI", { timeout: 60_000 }, () => {
+  it("keygen prints keys and a salt, and --env prints lines for a .env file", () => {
+    const text = cli("keygen");
+    expect(text.code).toBe(0);
+    expect(text.out).toContain("BEGIN PRIVATE KEY");
+    expect(text.out).toContain("SANDPRINT_SALT");
+    const env = cli("keygen", "--env").out.trim().split("\n");
+    expect(env.map((l) => l.split("=")[0])).toEqual(["SANDPRINT_PRIVATE_KEY", "SANDPRINT_PUBLIC_KEY", "SANDPRINT_SALT"]);
+    expect(env[0]).toMatch(/^SANDPRINT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\\n.+\\n-----END PRIVATE KEY-----"$/);
+    expect(env[2]).toMatch(/^SANDPRINT_SALT="[\w-]{43}"$/);
+  });
+
   it("prints the version with --version and -v", async () => {
     const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string };
     expect(cli("--version")).toMatchObject({ code: 0, out: `${version}\n` });

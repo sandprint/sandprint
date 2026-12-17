@@ -147,3 +147,27 @@ export const sandprint = defineSandprint({
     expect(formatIssues(result, dir, true)).toMatch(/^::error file=sandprint\.config\.ts,line=9::comments\.authorName/);
   });
 });
+
+describe("check and the salt", () => {
+  const base = (salt: string) =>
+    ({
+      db: {} as never,
+      user: { link: users.id },
+      tables: {},
+      receipts: { privateKey: "", salt },
+      check: { ignore: { leads: "x", sessions: "x", orders: "x", chats: "x", messages: "x" } },
+    }) as unknown as SandprintConfig<unknown>;
+  const saltIssues = (salt: string) => compare(base(salt), analysis).filter((i) => i.table === "receipts");
+
+  it("warns about a short or placeholder salt", () => {
+    expect(saltIssues("salt")[0]?.message).toContain("never change it");
+    expect(saltIssues("change-me-please-later")).toHaveLength(0);
+    expect(saltIssues("changeme")).toHaveLength(1);
+    expect(saltIssues("short")).toHaveLength(1);
+  });
+
+  it("accepts a long random salt, or none when the environment is not loaded", () => {
+    expect(saltIssues("Hc3k1v0QxYw9Lr2mN8pTq4uZ7aB5dE6fG")).toEqual([]);
+    expect(saltIssues("")).toEqual([]);
+  });
+});

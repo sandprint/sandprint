@@ -125,6 +125,18 @@ export function compare(config: SandprintConfig<unknown>, analysis: Analysis, te
     }
   }
 
+  const salt = (config.receipts as { salt?: unknown } | undefined)?.salt;
+  if (
+    typeof salt === "string" &&
+    salt !== "" &&
+    (salt.length < 16 || /^(salt|secret|change.?me|changeme|test|todo|example|placeholder|x+|1234.*)$/i.test(salt))
+  ) {
+    issues.push({
+      table: "receipts",
+      message: `receipts.salt looks like a placeholder (${salt.length} characters). Use the long random salt from \`npx sandprint keygen\`, and never change it: a new salt stops erased and replay from matching earlier erasures`,
+    });
+  }
+
   const usersTable = find(users);
   for (const column of config.user.clear ?? []) {
     if (usersTable && !usersTable.columns.includes(column)) {

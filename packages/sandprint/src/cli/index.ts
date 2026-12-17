@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { generateSigningKeys, verifyReceipt } from "../core/receipt.js";
@@ -8,7 +9,7 @@ import { analysisJson, runInit, summary } from "../init/run.js";
 const HELP = `sandprint <command>
 
 Commands
-  keygen                          Create an Ed25519 key pair for signing receipts
+  keygen [--env]                  Create an Ed25519 key pair for signing receipts, and a salt. --env prints .env lines
   verify <receipt.json> --key <public.pem>
                                   Check a receipt's signature
   init                            Generate sandprint.config.ts from your Drizzle, Prisma or TypeORM schema
@@ -103,6 +104,7 @@ async function main(): Promise<number> {
       confirm: { type: "string" },
       value: { type: "string", multiple: true },
       strict: { type: "boolean" },
+      env: { type: "boolean" },
       scan: { type: "boolean" },
       print: { type: "boolean" },
       json: { type: "boolean" },
@@ -126,9 +128,19 @@ async function main(): Promise<number> {
   switch (command) {
     case "keygen": {
       const { privateKey, publicKey } = generateSigningKeys();
+      const salt = randomBytes(32).toString("base64url");
+      if (values.env) {
+        const line = (name: string, value: string) => `${name}="${value.trim().replace(/\n/g, "\\n")}"`;
+        console.log(line("SANDPRINT_PRIVATE_KEY", privateKey));
+        console.log(line("SANDPRINT_PUBLIC_KEY", publicKey));
+        console.log(line("SANDPRINT_SALT", salt));
+        return 0;
+      }
       console.log("Add the private key to your environment as SANDPRINT_PRIVATE_KEY. Keep the public key to verify receipts.\n");
       console.log(privateKey);
       console.log(publicKey);
+      console.log("Add this as SANDPRINT_SALT. Keep it the same forever: a new salt stops erased and replay from matching earlier erasures.\n");
+      console.log(salt);
       return 0;
     }
     case "verify": {
