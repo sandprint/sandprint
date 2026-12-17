@@ -6,6 +6,8 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 
 ## [Unreleased]
 
+## [0.0.13] - 2026-12-17
+
 ### Added
 
 - `scan(userId, { values })` and `npx sandprint scan <user id>`: search every text, JSON and UUID column in the database for the user's id and `user.show` values, like the email, and list the table, column and row count of each match. Use it after erasing a test user to find copies your rules missed. It returns labels and counts, never the values. Works on Postgres, MySQL and SQLite with all three adapters.
@@ -163,7 +165,8 @@ Test release.
 
 - First test release: core engine (`preview`, `erase`, `export`, signed receipts), Drizzle and Prisma adapters, and Stripe, S3, PostHog and Resend connectors. Not ready for production use.
 
-[Unreleased]: https://github.com/sandprint/sandprint/compare/v0.0.12...HEAD
+[Unreleased]: https://github.com/sandprint/sandprint/compare/v0.0.13...HEAD
+[0.0.13]: https://github.com/sandprint/sandprint/compare/v0.0.12...v0.0.13
 [0.0.12]: https://github.com/sandprint/sandprint/compare/v0.0.11...v0.0.12
 [0.0.11]: https://github.com/sandprint/sandprint/compare/v0.0.10...v0.0.11
 [0.0.10]: https://github.com/sandprint/sandprint/compare/v0.0.7...v0.0.10
