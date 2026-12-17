@@ -3,6 +3,7 @@ import { ConfigError, NeedsDecisionError, ReceiptNotFoundError, UserNotFoundErro
 import { orderTables } from "./graph.js";
 import { hashUserId, newReceiptId, signConfirm, signReceipt } from "./receipt.js";
 import { withRetries } from "./retry.js";
+import { MIN_SCAN_LENGTH, scanDatabase } from "./scan.js";
 import { noStore, StoreMissingError } from "./store.js";
 import { summarize } from "./summary.js";
 import type {
@@ -19,6 +20,7 @@ import type {
   ReceiptStatus,
   Row,
   SandprintConfig,
+  ScanResult,
   ServiceResult,
   StorageTarget,
   Store,
@@ -42,6 +44,7 @@ export interface Sandprint {
   preview(userId: string | number): Promise<Plan>;
   erase(userId: string | number, options: EraseOptions): Promise<Receipt>;
   export(userId: string | number): Promise<ExportResult>;
+  scan(userId: string | number, options?: { values?: string[] }): Promise<ScanResult>;
   status(receiptId: string): Promise<ReceiptStatus>;
   resume(): Promise<ReceiptStatus[]>;
   erased(since?: string): Promise<{ userHash: string; erasedAt: string }[]>;
@@ -441,6 +444,31 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     return results;
   }
 
+  async function scan(id: string | number, options: { values?: string[] } = {}): Promise<ScanResult> {
+    if (!db.sql) throw new ConfigError("scan() needs an adapter that can run SQL on Postgres, MySQL or SQLite");
+    const userId = String(id);
+    const candidates: { label: string; value: string }[] = [{ label: "id", value: userId }];
+    const row = await loadUser(db, userId).catch((error: unknown) => {
+      if (error instanceof UserNotFoundError) return null;
+      throw error;
+    });
+    for (const column of user.show ?? []) {
+      const value = row?.[column];
+      if (typeof value === "string" || typeof value === "number") candidates.push({ label: column, value: String(value) });
+    }
+    for (const [i, value] of (options.values ?? []).entries()) candidates.push({ label: `value ${i + 1}`, value });
+    const used = candidates.filter((c) => c.value.trim().length >= MIN_SCAN_LENGTH);
+    const skipped = candidates.filter((c) => !used.includes(c)).map((c) => c.label);
+    const result = await scanDatabase(db.sql, used);
+    return {
+      createdAt: new Date().toISOString(),
+      searched: { tables: result.tables, columns: result.columns },
+      values: used.map((c) => c.label),
+      skipped,
+      found: result.found,
+    };
+  }
+
   async function exportData(id: string | number): Promise<ExportResult> {
     const userId = String(id);
     const userRow = await loadUser(db, userId);
@@ -462,7 +490,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     return result;
   }
 
-  return { config: config as SandprintConfig<unknown>, preview, erase, export: exportData, status, resume, erased: erasedList, replay };
+  return { config: config as SandprintConfig<unknown>, preview, erase, export: exportData, scan, status, resume, erased: erasedList, replay };
 }
 
 export function defineConnector(connector: Connector): Connector {

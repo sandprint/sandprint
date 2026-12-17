@@ -6,7 +6,7 @@ Sandprint deletes data. Bugs here can leave personal data behind or remove data 
 
 Do not open a public issue.
 
-Use GitHub's private reporting: Security tab, Report a vulnerability.
+Use GitHub's private reporting: Security tab, Report a vulnerability. If you can't use it, email the maintainer, Belayneh Getachew, at [belaynehgetachewu@gmail.com](mailto:belaynehgetachewu@gmail.com).
 
 Include:
 

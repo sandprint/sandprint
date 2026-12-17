@@ -347,6 +347,7 @@ Throw on errors. Sandprint retries and records the result.
 | `npx sandprint verify <receipt.json> --key <public.pem>` | Check a receipt was not changed |
 | `npx sandprint preview <user id>` | Show what erase would do, and its token |
 | `npx sandprint erase <user id>` | Erase a selected user's data after you type the user id |
+| `npx sandprint scan <user id>` | Find copies of the user's id or email in any text or JSON column |
 | `npx sandprint status <receipt id>` | Show where each service stands |
 | `npx sandprint resume` | Retry services that failed |
 | `npx sandprint erased` | Print the list of erased users |
@@ -369,7 +370,7 @@ A cascade cannot anonymize shared data, keep invoices, reach Stripe or S3, or pr
 The database part rolls back fully, so nothing changes. Outside services retry, and `resume` finishes them later.
 
 **What does Sandprint not do yet?**
-It does not scan free text, like a message body, for personal data. Your rules decide which columns are cleared.
+It erases what your rules point at. It does not clean copies inside JSON columns, free text, logs or backups. To find them, erase a test user on a copy of production, then run `npx sandprint scan <user id> --value <their email>`. It searches every text and JSON column and lists what is left. See [What Sandprint does not cover](https://sandprint.github.io/docs/how-it-works/#what-sandprint-does-not-cover).
 
 ## Docs
 
@@ -378,6 +379,10 @@ The full docs are at **[sandprint.github.io/docs](https://sandprint.github.io/do
 ## Contributing
 
 See [CONTRIBUTING.md](https://github.com/sandprint/sandprint/blob/main/CONTRIBUTING.md).
+
+## Maintainer
+
+Belayneh Getachew ([@elayneh](https://github.com/elayneh)), [belaynehgetachewu@gmail.com](mailto:belaynehgetachewu@gmail.com). Report bugs in [GitHub issues](https://github.com/sandprint/sandprint/issues) and security problems as described in [SECURITY.md](https://github.com/sandprint/sandprint/blob/main/SECURITY.md).
 
 ## License
 

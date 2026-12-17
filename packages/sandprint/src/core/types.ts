@@ -23,6 +23,7 @@ export interface DbTx<L> {
 export interface DbAdapter<L> extends DbTx<L> {
   transaction<T>(fn: (tx: DbTx<L>) => Promise<T>): Promise<T>;
   describe?(link: L): string;
+  sql?: { dialect: "postgres" | "mysql" | "sqlite"; run(text: string, params: unknown[]): Promise<Row[]> };
   connect?(): Promise<void>;
   close?(): Promise<void>;
 }
@@ -186,6 +187,21 @@ export interface ReceiptStatus {
   receipt: Receipt;
   done: boolean;
   services: { name: string; state: JobState; attempts: number; lastError: string | null; updatedAt: string }[];
+}
+
+export interface ScanHit {
+  table: string;
+  column: string;
+  value: string;
+  rows: number;
+}
+
+export interface ScanResult {
+  createdAt: string;
+  searched: { tables: number; columns: number };
+  values: string[];
+  skipped: string[];
+  found: ScanHit[];
 }
 
 export interface ExportResult {

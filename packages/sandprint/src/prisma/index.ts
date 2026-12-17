@@ -109,6 +109,13 @@ function makeTx(client: unknown, dataModel: DataModel | undefined, provider: str
   };
 }
 
+function prismaDialect(provider: string | undefined): "postgres" | "mysql" | "sqlite" | undefined {
+  if (provider === "postgresql" || provider === "postgres" || provider === "cockroachdb") return "postgres";
+  if (provider === "mysql") return "mysql";
+  if (provider === "sqlite") return "sqlite";
+  return undefined;
+}
+
 export function prismaAdapter(client: PrismaLike): DbAdapter<PrismaLink> {
   const internals = client as { _runtimeDataModel?: DataModel; _activeProvider?: string };
   const dataModel = internals._runtimeDataModel;
@@ -116,6 +123,7 @@ export function prismaAdapter(client: PrismaLike): DbAdapter<PrismaLink> {
   return {
     ...makeTx(client, dataModel, provider),
     describe: (l) => `${l.model}.${l.field}`,
+    sql: prismaDialect(provider) ? { dialect: prismaDialect(provider)!, run: runner(client, provider) } : undefined,
     transaction: (fn) => client.$transaction((tx) => fn(makeTx(tx, dataModel, provider)), { maxWait: 10_000, timeout: 120_000 }),
     close: async () => {
       await (client as { $disconnect?: () => Promise<void> }).$disconnect?.();
