@@ -28,6 +28,7 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 - `init` finds column pairs like `entity_type` and `entity_id`, where the id can belong to different kinds of rows. It writes a `decide` rule with a `where` to fill in.
 - `init` follows a column named after a table that is already linked to the user, like `session_id`, even with no foreign key, and suggests a `path()` rule. The rule says the link was guessed. Prisma schemas are skipped here, since Prisma paths need a relation.
 - `init` with TypeORM: when the data source loads no entities, the error shows the entity patterns it tried, says when they only match built `.js` files, and points to the data source in your `typeorm` script. When the built data source is the right one, the warning says so instead of telling you to change it.
+- The config and schema loader reads `paths` from your tsconfig, so `sandprint.config.ts` can import through aliases like `@modules/...`.
 - `check` compares rules column by column, using the same analysis as `init`. A table with a rule for `created_by_id` but not `updated_by_id` now fails and names the missing column. `check.ignore` accepts `"table.column"` for one column. Configs that passed before can now report missing columns.
 
 ### Fixed
