@@ -29,7 +29,9 @@ export function validate<L>(config: SandprintConfig<L>): void {
     if (!ACTIONS.has(rule.action)) {
       throw new ConfigError(`table "${name}" has action "${rule.action}". Choose delete, anonymize, keep, unlink or transferOrDelete`);
     }
-    if (rule.link === undefined || rule.link === null) throw new ConfigError(`table "${name}" has no link`);
+    if (rule.link === undefined || rule.link === null || (Array.isArray(rule.link) && rule.link.length === 0))
+      throw new ConfigError(`table "${name}" has no link`);
+    if (Array.isArray(rule.link) && rule.from !== undefined) throw new ConfigError(`table "${name}" lists several links, which cannot be used with from`);
     if (rule.action === "keep" && !rule.reason) throw new ConfigError(`table "${name}" is kept but has no reason`);
     if (rule.action === "anonymize" && (!rule.fields || Object.keys(rule.fields).length === 0)) {
       throw new ConfigError(`table "${name}" is anonymized but has no fields`);
@@ -37,7 +39,8 @@ export function validate<L>(config: SandprintConfig<L>): void {
     if (rule.action === "transferOrDelete" && typeof rule.resolve !== "function") {
       throw new ConfigError(`table "${name}" needs a resolve() function`);
     }
-    if (rule.action === "unlink" && (rule.from !== undefined || (rule.link && typeof rule.link === "object" && "sandprintPath" in rule.link))) {
+    const isPath = (link: unknown) => Boolean(link && typeof link === "object" && "sandprintPath" in link);
+    if (rule.action === "unlink" && (rule.from !== undefined || (Array.isArray(rule.link) ? rule.link.some(isPath) : isPath(rule.link)))) {
       throw new ConfigError(`table "${name}" unlinks, which needs a link straight to the user's id column, not from or path()`);
     }
     if (rule.from !== undefined && (typeof rule.from !== "string" || rule.action === "transferOrDelete")) {

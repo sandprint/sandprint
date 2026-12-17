@@ -10,7 +10,7 @@ export function rulesOf<L>(config: SandprintConfig<L>): string {
     Object.entries(config.tables).map(([name, rule]) => [
       name,
       {
-        link: describe(rule.link),
+        link: Array.isArray(rule.link) ? (rule.link as L[]).map(describe) : describe(rule.link as L),
         where: rule.where,
         action: rule.action,
         from: rule.from,

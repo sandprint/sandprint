@@ -71,9 +71,28 @@ interface Job {
 export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
   if (!(globalThis as Record<symbol, unknown>)[CHECK_MODE]) validate(config);
   const { db, user } = config;
+  const columnName = (link: L, i: number) => {
+    const text = db.describe?.(link);
+    return text ? text.slice(text.lastIndexOf(".") + 1).split(" ")[0]! : String(i + 1);
+  };
+  const parts = new Map(
+    Object.entries(config.tables).map(([name, rule]) => [
+      name,
+      Array.isArray(rule.link) ? (rule.link as L[]).map((link, i) => ({ key: `${name}:${columnName(link, i)}`, link })) : [{ key: name, link: rule.link as L }],
+    ]),
+  );
   const tables = Object.fromEntries(
-    Object.entries(config.tables).map(([name, rule]) => [name, rule.where && db.filter ? { ...rule, link: db.filter(rule.link, rule.where) } : rule]),
-  ) as typeof config.tables;
+    Object.entries(config.tables).flatMap(([name, rule]) =>
+      parts.get(name)!.map(({ key, link }) => [
+        key,
+        {
+          ...rule,
+          link: rule.where && db.filter ? db.filter(link, rule.where) : link,
+          after: rule.after?.flatMap((other) => parts.get(other)?.map((p) => p.key) ?? [other]),
+        },
+      ]),
+    ),
+  ) as Record<string, TableRule<L> & { link: L }>;
   const services: Connector[] = config.services ?? [];
   const routes = db.route ? Object.fromEntries(Object.entries(tables).map(([name, rule]) => [name, db.route!(rule.link)])) : {};
   const changesLink = (rule: TableRule<L>) =>

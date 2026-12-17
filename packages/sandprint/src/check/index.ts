@@ -147,7 +147,10 @@ export function compare(config: SandprintConfig<unknown>, analysis: Analysis, te
 
   const ruled = new Map<string, { key: string; rule: AnyRule }[]>();
   const covered = new Set<string>();
-  for (const [key, rule] of Object.entries(config.tables as Record<string, AnyRule>)) {
+  const expanded = Object.entries(config.tables as Record<string, AnyRule>).flatMap(([key, rule]) =>
+    Array.isArray(rule.link) ? rule.link.map((link) => [key, { ...rule, link }] as const) : [[key, rule] as const],
+  );
+  for (const [key, rule] of expanded) {
     const line = lineOf(text, key);
     const add = (message: string, table = key, column?: string) => issues.push({ table, column, rule: key, message, line });
 

@@ -74,7 +74,7 @@ export interface StorageTarget {
 export type WhereValue = string | number | boolean | null;
 
 interface BaseRule<L> {
-  link: L;
+  link: L | L[];
   where?: Record<string, WhereValue>;
   after?: string[];
   from?: string;
