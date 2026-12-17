@@ -107,11 +107,11 @@ describe("sandprint with drizzle", () => {
     expect(plan.user).toEqual({ id: "u1", email: "abebe@example.com" });
     expect(plan.tables).toEqual(
       expect.arrayContaining([
-        { table: "posts", label: "Posts", action: "delete", rows: 1 },
-        { table: "comments", action: "anonymize", rows: 1, cleared: ["body", "authorName"] },
-        { table: "invoices", action: "keep", rows: 1, reason: "Tax law, 7 years", cleared: ["phone"] },
-        { table: "files", action: "delete", rows: 2, files: 2 },
-        { table: "workspaces", action: "transferOrDelete", rows: 1, transfer: 1, delete: 0 },
+        expect.objectContaining({ table: "posts", label: "Posts", action: "delete", rows: 1 }),
+        expect.objectContaining({ table: "comments", action: "anonymize", rows: 1, cleared: ["body", "authorName"] }),
+        expect.objectContaining({ table: "invoices", action: "keep", rows: 1, reason: "Tax law, 7 years", cleared: ["phone"] }),
+        expect.objectContaining({ table: "files", action: "delete", rows: 2, files: 2 }),
+        expect.objectContaining({ table: "workspaces", action: "transferOrDelete", rows: 1, transfer: 1, delete: 0 }),
       ]),
     );
     expect(plan.blocked).toEqual([]);

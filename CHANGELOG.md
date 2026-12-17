@@ -13,6 +13,9 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 - `beforeCommit({ db, userId, receipt, replay })` in the config runs inside the erase transaction, after the check. The app can write its own audit record there, and if the hook throws, the whole erase rolls back.
 - `isolation: "serializable"` in the config runs the erase in a serializable transaction on Postgres and MySQL.
 - CI runs the lock tests against a real Postgres.
+- Preview shows a total per database table when several rules touch it (`totals`, and a line like `tickets: up to 3 rows in 3 rules`), since rules on one table can overlap and erase may report fewer. Previews and receipt lines also name the database table and column (`dbTable`, `column`), and receipt lines name the `rule`. `table` stays as before.
+- The preview text hides rules that match no rows, with one line counting them. `preview --all` lists them. The JSON and the signed receipt still have every rule.
+- `erase --out <file>` saves the receipt to a file and prints a short summary per table instead.
 - One rule can list several columns: `link: [tickets.openedById, tickets.closedById]`. Each column runs as its own step, shown in previews and receipts as `tickets:opened_by_id`, and `after` on other rules waits for all of them. `check` counts the rule for each column.
 - `action: "unlink"` keeps the rows and clears only the link to the user. It says what it does, unlike `keep` without `keepLink`, which does the same. A reason is optional. `init` now writes `unlink` for the extra user columns.
 - `keygen` also prints a random salt, and `keygen --env` prints `SANDPRINT_PRIVATE_KEY`, `SANDPRINT_PUBLIC_KEY` and `SANDPRINT_SALT` lines for a `.env` file.

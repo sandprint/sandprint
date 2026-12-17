@@ -38,7 +38,7 @@ describe("action: unlink", () => {
     expect(plan.tables[0]).toMatchObject({ table: "pages", action: "unlink", rows: 2 });
     expect(plan.summary).toContain("unlink");
     const receipt = await sandprint.erase("e1", { confirm: plan.token });
-    expect(receipt.tables[0]).toEqual({ table: "pages", action: "unlink", rows: 2 });
+    expect(receipt.tables[0]).toMatchObject({ table: "pages", action: "unlink", rows: 2 });
     expect((await client.query("select id, title, edited_by from pages order by id")).rows).toEqual([
       { id: "p1", title: "Home", edited_by: null },
       { id: "p2", title: "About", edited_by: "e2" },

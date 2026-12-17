@@ -94,6 +94,12 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     ),
   ) as Record<string, TableRule<L> & { link: L }>;
   const services: Connector[] = config.services ?? [];
+  const placeOf = (name: string): { dbTable?: string; column?: string } => {
+    const link = name === "user" ? (user.link as L) : tables[name]?.link;
+    if (link === undefined) return {};
+    const text = db.describe?.(link)?.split(" where ")[0]?.split(" > ")[0];
+    return { dbTable: db.route?.(link).table, column: text ? text.slice(text.lastIndexOf(".") + 1) : undefined };
+  };
   const routes = db.route ? Object.fromEntries(Object.entries(tables).map(([name, rule]) => [name, db.route!(rule.link)])) : {};
   const changesLink = (rule: TableRule<L>) =>
     rule.action === "delete" ||
@@ -141,7 +147,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
       [...before, ...owned].map(async (table): Promise<PlanItem> => {
         const rule = tables[table]!;
         const value = target(table, userId, userRow);
-        const item: PlanItem = { table, label: rule.label, action: rule.action, rows: 0 };
+        const item: PlanItem = { table, ...placeOf(table), label: rule.label, action: rule.action, rows: 0 };
         if (rule.action === "keep") Object.assign(item, { reason: rule.reason, cleared: rule.strip });
         if (rule.action === "unlink" && rule.reason) item.reason = rule.reason;
         if (rule.action === "anonymize") item.cleared = Object.keys(rule.fields);
@@ -167,7 +173,14 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
       }),
     );
     blocked.sort((a, b) => planTables.findIndex((t) => t.table === a.table) - planTables.findIndex((t) => t.table === b.table));
-    planTables.push({ table: "user", action: "delete", rows: 1 });
+    planTables.push({ table: "user", ...placeOf("user"), action: "delete", rows: 1 });
+    const byTable = new Map<string, { rows: number; rules: number }>();
+    for (const item of planTables) {
+      if (!item.dbTable || item.table === "user") continue;
+      const total = byTable.get(item.dbTable) ?? { rows: 0, rules: 0 };
+      byTable.set(item.dbTable, { rows: total.rows + item.rows, rules: total.rules + 1 });
+    }
+    const totals = [...byTable].filter(([, t]) => t.rules > 1).map(([dbTable, t]) => ({ dbTable, ...t }));
     const now = Date.now();
     const expiresAt = blocked.length === 0 ? new Date(now + CONFIRM_MINUTES * 60_000).toISOString() : null;
     const claims = { userHash: hashUserId(userId, config.receipts.salt), rules: rulesOf(config), createdAt: new Date(now).toISOString(), counts };
@@ -176,6 +189,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
       tables: planTables,
       services: services.map((s) => ({ name: s.name, id: s.identify(userRow) ?? null })),
       blocked,
+      totals,
       token: expiresAt && signConfirm({ ...claims, expiresAt }, config.receipts.privateKey),
       expiresAt,
     };
@@ -398,7 +412,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
           previewedAt: options.previewedAt,
           skippedPreview: options.skippedPreview,
           reason: options.reason,
-          tables: results,
+          tables: results.map((line) => ({ ...line, rule: line.table, ...placeOf(line.table) })),
           services: [...notLinked, ...jobs.map((j) => ({ name: j.stored.target, state: "pending" as const }))],
           verified: true,
           verification,

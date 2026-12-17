@@ -90,7 +90,7 @@ describe("transferOrDelete with many rows", () => {
     });
 
     const receipt = await sandprint.erase("u1", { confirm: "skip" });
-    expect(receipt.tables).toEqual([
+    expect(receipt.tables).toMatchObject([
       { table: "notes", action: "transferred", rows: expected.toU2 + expected.toU3 },
       { table: "notes", action: "delete", rows: expected.deleted },
       { table: "boards", action: "transferred", rows: expected.toU2 + expected.toU3 },
@@ -149,7 +149,7 @@ describe("transferOrDelete with many rows in TypeORM", () => {
     });
 
     const receipt = await sandprint.erase("u1", { confirm: "skip" });
-    expect(receipt.tables.filter((t) => t.table === "cards")).toEqual([
+    expect(receipt.tables.filter((t) => t.table === "cards")).toMatchObject([
       { table: "cards", action: "transferred", rows: expected.toU2 + expected.toU3 },
       { table: "cards", action: "delete", rows: expected.deleted },
     ]);

@@ -138,6 +138,10 @@ describe("sandprint CLI", { timeout: 60_000 }, () => {
     expect(receipt.previewedAt).toEqual(expect.any(String));
 
     expect(JSON.parse(cli("erase", "u1", "--confirm", token).out).id).toBe(receipt.id);
+    const saved = cli("erase", "u1", "--confirm", token, "--out", "receipt.json");
+    expect(saved.code).toBe(0);
+    expect(saved.out).toContain(`Receipt ${receipt.id} saved to receipt.json`);
+    expect(JSON.parse(readFileSync(join(dir, "receipt.json"), "utf8")).id).toBe(receipt.id);
     expect(cli("preview", "u1")).toMatchObject({ code: 1, err: expect.stringMatching(/no user/i) });
     expect(JSON.parse(cli("preview", "u2", "--json").out).tables[0].rows).toBe(1);
 

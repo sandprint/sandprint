@@ -154,6 +154,8 @@ export interface SandprintConfig<L> {
 
 export interface PlanItem {
   table: string;
+  dbTable?: string;
+  column?: string;
   label?: string;
   action: Action;
   rows: number;
@@ -169,6 +171,7 @@ export interface Plan {
   tables: PlanItem[];
   services: { name: string; id: string | null }[];
   blocked: { table: string; rows: number }[];
+  totals: { dbTable: string; rows: number; rules: number }[];
   token: string | null;
   expiresAt: string | null;
   summary: string;
@@ -181,7 +184,16 @@ export interface ReceiptPayload {
   previewedAt?: string;
   skippedPreview?: true;
   reason?: string;
-  tables: { table: string; action: Action | "transferred"; rows: number; reason?: string; stripped?: string[] }[];
+  tables: {
+    table: string;
+    rule?: string;
+    dbTable?: string;
+    column?: string;
+    action: Action | "transferred";
+    rows: number;
+    reason?: string;
+    stripped?: string[];
+  }[];
   services: { name: string; state: ServiceState; ref?: string; note?: string }[];
   verified: boolean;
   verification?: { scope: "rules" | "database"; tables?: number; columns?: number };

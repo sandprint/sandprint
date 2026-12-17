@@ -87,3 +87,49 @@ describe("one rule for several columns", () => {
     expect(compare(config([tickets.openedById, tickets.closedById]), analysis).map((i) => i.column)).toEqual(["assignedById"]);
   });
 });
+
+describe("preview totals and receipt fields", () => {
+  async function run() {
+    const { client, db } = await setup();
+    const sandprint = defineSandprint({
+      db: drizzleAdapter(db),
+      user: { link: users.id },
+      tables: {
+        tickets: { link: [tickets.openedById, tickets.assignedById, tickets.closedById], action: "unlink" },
+        replies: { link: replies.userId, action: "delete" },
+        unused: { link: replies.ticketId, action: "delete" },
+      },
+      receipts: { privateKey: keys.privateKey, salt: "totals" },
+    });
+    return { client, sandprint };
+  }
+
+  it("totals rows per database table when several rules touch it, and hides rules with no rows", async () => {
+    const { sandprint } = await run();
+    const plan = await sandprint.preview("u1");
+    expect(plan.totals).toEqual([
+      { dbTable: "tickets", rows: 3, rules: 3 },
+      { dbTable: "replies", rows: 1, rules: 2 },
+    ]);
+    expect(plan.tables.find((t) => t.table === "tickets:closed_by_id")).toMatchObject({ dbTable: "tickets", column: "closed_by_id" });
+    expect(plan.summary).toContain("tickets: up to 3 rows in 3 rules");
+    expect(plan.summary).toContain("1 other rule matches no rows");
+    expect(plan.summary).not.toContain("unused");
+    const { summarize } = await import("../src/core/summary.js");
+    expect(summarize(plan, { all: true })).toMatch(/unused\s+0 rows/);
+  });
+
+  it("puts the rule, table and column on each receipt line", async () => {
+    const { sandprint } = await run();
+    const receipt = await sandprint.erase("u1", { confirm: "skip" });
+    expect(receipt.tables).toContainEqual({
+      table: "tickets:assigned_by_id",
+      rule: "tickets:assigned_by_id",
+      dbTable: "tickets",
+      column: "assigned_by_id",
+      action: "unlink",
+      rows: 1,
+    });
+    expect(receipt.tables).toContainEqual({ table: "user", rule: "user", dbTable: "users", column: "id", action: "delete", rows: 1 });
+  });
+});
