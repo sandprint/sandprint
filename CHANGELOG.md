@@ -20,6 +20,7 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 
 ### Fixed
 
+- A rule with a `path()` through a table now runs before the rule that deletes or unlinks rows in that table, without `after`. Before, the path rule could run second and find nothing. An explicit `after` still wins. Custom adapters can add `route(link)` to take part.
 - TypeORM: soft-deleted rows (entities with `@DeleteDateColumn`) are now counted, read and checked. Before, preview and receipts counted only active rows, and `transferOrDelete` and storage rules left soft-deleted rows and their files behind. A user who is soft-deleted can now be erased too.
 
 ## [0.0.12] - 2026-12-17

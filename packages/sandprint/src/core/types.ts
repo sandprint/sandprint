@@ -25,6 +25,7 @@ export interface DbAdapter<L> extends DbTx<L> {
   transaction<T>(fn: (tx: DbTx<L>) => Promise<T>, options?: { isolation?: "serializable" }): Promise<T>;
   describe?(link: L): string;
   sql?: { dialect: "postgres" | "mysql" | "sqlite"; run(text: string, params: unknown[]): Promise<Row[]> };
+  route?(link: L): { table: string; through: string[] };
   connect?(): Promise<void>;
   close?(): Promise<void>;
 }

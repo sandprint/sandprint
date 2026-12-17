@@ -146,6 +146,17 @@ export function prismaAdapter(client: PrismaLike): DbAdapter<PrismaLink> {
     ...makeTx(client, dataModel, provider),
     describe: (l) => `${l.model}.${l.field}`,
     sql: prismaDialect(provider) ? { dialect: prismaDialect(provider)!, run: runner(client, provider) } : undefined,
+    route(l) {
+      const through: string[] = [];
+      let current = l.model;
+      for (const name of l.field.split(".").slice(0, -1)) {
+        const next = dataModel?.models[current]?.fields.find((f) => f.name === name && f.kind === "object")?.type;
+        if (!next) break;
+        through.push(next);
+        current = next;
+      }
+      return { table: l.model, through };
+    },
     transaction: (fn, options) =>
       client.$transaction((tx) => fn(makeTx(tx, dataModel, provider)), {
         maxWait: 10_000,

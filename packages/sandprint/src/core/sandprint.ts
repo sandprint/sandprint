@@ -72,7 +72,18 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
   if (!(globalThis as Record<symbol, unknown>)[CHECK_MODE]) validate(config);
   const { db, tables, user } = config;
   const services: Connector[] = config.services ?? [];
-  const order = orderTables(tables);
+  const routes = db.route ? Object.fromEntries(Object.entries(tables).map(([name, rule]) => [name, db.route!(rule.link)])) : {};
+  const changesLink = (rule: TableRule<L>) =>
+    rule.action === "delete" ||
+    rule.action === "transferOrDelete" ||
+    (rule.from === undefined && (rule.action === "anonymize" || rule.action === "keep") && !rule.keepLink);
+  const implied: [string, string][] = [];
+  for (const [first, route] of Object.entries(routes)) {
+    for (const [then, other] of Object.entries(routes)) {
+      if (first !== then && route.through.includes(other.table) && changesLink(tables[then]!)) implied.push([first, then]);
+    }
+  }
+  const order = orderTables(tables, implied);
   const before = order.filter((t) => tables[t]!.from === undefined);
   const owned = order.filter((t) => tables[t]!.from !== undefined);
   const retries = config.retries ?? 3;

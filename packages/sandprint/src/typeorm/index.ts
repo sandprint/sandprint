@@ -211,6 +211,12 @@ export function typeormAdapter(dataSource: DataSource): DbAdapter<TypeOrmRuleLin
             : undefined;
       return dialect ? { dialect, run: runner(dataSource.manager) } : undefined;
     },
+    route(l) {
+      const base = isKeyed(l) ? l.sandprintKeyed.base : l;
+      const steps = (isPath(base) ? base.sandprintPath : [base]) as TypeOrmLink[];
+      const name = (s: TypeOrmLink) => (dataSource.hasMetadata(s.entity) ? dataSource.getMetadata(s.entity).tableName : entityName(s.entity));
+      return { table: name(steps[0]!), through: steps.slice(1).map(name) };
+    },
     transaction: (fn, options) => {
       const sqlite = ["sqlite", "better-sqlite3", "sqljs", "capacitor", "cordova", "expo", "nativescript", "react-native"].includes(dataSource.options.type);
       return options?.isolation && !sqlite

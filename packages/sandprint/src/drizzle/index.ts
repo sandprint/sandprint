@@ -236,6 +236,10 @@ export function drizzleAdapter(input: DrizzleLike): DbAdapter<DrizzleLink> {
     ...makeTx(db),
     describe: describeLink,
     sql: { dialect: dialectOf(db), run: runner(db, dialectOf(db)) },
+    route: (link) => {
+      const steps = isKeyed(link) ? [] : isPath(link) ? link.sandprintPath : [];
+      return { table: getTableName(tableOf(link)), through: steps.slice(1).map((c) => getTableName(tableOfColumn(c))) };
+    },
     transaction: (fn, options) =>
       db.transaction((tx) => fn(makeTx(tx)), options?.isolation && dialectOf(db) !== "sqlite" ? { isolationLevel: options.isolation } : undefined),
   };
