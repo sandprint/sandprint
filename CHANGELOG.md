@@ -13,6 +13,9 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 ### Changed
 
 - README, docs and SECURITY.md name the maintainer and a contact email, and say what Sandprint does not cover: copies in JSON or free text, columns with no link, logs and backups.
+### Fixed
+
+- TypeORM: soft-deleted rows (entities with `@DeleteDateColumn`) are now counted, read and checked. Before, preview and receipts counted only active rows, and `transferOrDelete` and storage rules left soft-deleted rows and their files behind. A user who is soft-deleted can now be erased too.
 
 ## [0.0.12] - 2026-12-17
 

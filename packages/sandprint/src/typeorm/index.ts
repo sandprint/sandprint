@@ -130,7 +130,7 @@ function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
   async function count(l: TypeOrmRuleLink, userId: string): Promise<number> {
     const { meta } = resolve(manager, first(l));
     const { where, params } = condition(l, `${quote("t")}.`, userId);
-    return manager.createQueryBuilder(meta.target, "t").where(where, params).getCount();
+    return manager.createQueryBuilder(meta.target, "t").withDeleted().where(where, params).getCount();
   }
 
   return {
@@ -140,7 +140,7 @@ function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
     async select(l, userId) {
       const { meta } = resolve(manager, first(l));
       const { where, params } = condition(l, `${quote("t")}.`, userId);
-      const rows = await manager.createQueryBuilder(meta.target, "t").where(where, params).loadAllRelationIds().getMany();
+      const rows = await manager.createQueryBuilder(meta.target, "t").withDeleted().where(where, params).loadAllRelationIds().getMany();
       return rows.map((r) => ({ ...r }) as Row);
     },
     async update(l, userId, values, options) {
@@ -181,6 +181,7 @@ function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
       const { meta, column: meta2 } = resolve(manager, column);
       const rows = (await manager
         .createQueryBuilder(meta.target, "t")
+        .withDeleted()
         .select(`${quote("t")}.${quote(meta2.databaseName)}`, "value")
         .getRawMany()) as { value: unknown }[];
       return rows.map((r) => r.value);
