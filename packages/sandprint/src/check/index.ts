@@ -127,18 +127,6 @@ export function compare(config: SandprintConfig<unknown>, analysis: Analysis, te
     }
   }
 
-  const salt = (config.receipts as { salt?: unknown } | undefined)?.salt;
-  if (
-    typeof salt === "string" &&
-    salt !== "" &&
-    (salt.length < 16 || /^(salt|secret|change.?me|changeme|test|todo|example|placeholder|x+|1234.*)$/i.test(salt))
-  ) {
-    issues.push({
-      table: "receipts",
-      message: `receipts.salt looks like a placeholder (${salt.length} characters). Use the long random salt from \`npx sandprint keygen\`, and never change it: a new salt stops erased and replay from matching earlier erasures`,
-    });
-  }
-
   const usersTable = find(users);
   for (const column of config.user.clear ?? []) {
     if (usersTable && !usersTable.columns.includes(column)) {
@@ -277,8 +265,20 @@ export function compare(config: SandprintConfig<unknown>, analysis: Analysis, te
   return issues;
 }
 
-export function warnings(analysis: Analysis): CheckIssue[] {
+export function warnings(analysis: Analysis, config?: SandprintConfig<unknown>): CheckIssue[] {
   const issues: CheckIssue[] = [];
+  const salt = (config?.receipts as { salt?: unknown } | undefined)?.salt;
+  if (
+    typeof salt === "string" &&
+    salt !== "" &&
+    (salt.length < 16 || /^(salt|secret|change.?me|changeme|test|todo|example|placeholder|x+|1234.*)$/i.test(salt))
+  ) {
+    issues.push({
+      table: "receipts",
+      message: `receipts.salt looks like a placeholder (${salt.length} characters). Use the long random salt from \`npx sandprint keygen\`, and never change it: a new salt stops erased and replay from matching earlier erasures`,
+    });
+  }
+
   const unindexed = new Map<string, string[]>();
   for (const t of analysis.tables) {
     if (t.linkKind === "owned" || t.linkKind === "path") continue;
@@ -300,7 +300,7 @@ export async function runCheck(options: CheckOptions): Promise<CheckResult> {
   const config = await loadConfig(options.cwd, configFile);
   const usersTarget = target(firstStep(config.user?.link));
   const { analysis } = await analyzeProject({ ...options, users: options.users ?? usersTarget?.name });
-  return { configFile, issues: compare(config, analysis, readFileSync(configFile, "utf8")), warnings: warnings(analysis) };
+  return { configFile, issues: compare(config, analysis, readFileSync(configFile, "utf8")), warnings: warnings(analysis, config) };
 }
 
 export function formatIssues(result: CheckResult, cwd: string, github = false): string {

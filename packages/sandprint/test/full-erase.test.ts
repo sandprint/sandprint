@@ -131,7 +131,7 @@ describe("init, erase and scan on a hard schema", () => {
       tables,
       receipts: { privateKey: keys.privateKey, salt: "full-erase-test-salt-0001" },
     } as unknown as SandprintConfig<DrizzleLink>;
-    expect(compare(config as SandprintConfig<unknown>, analysis).filter((i) => i.table !== "receipts")).toEqual([]);
+    expect(compare(config as SandprintConfig<unknown>, analysis)).toEqual([]);
 
     const sandprint = defineSandprint(config);
     const receipt = await sandprint.erase(ID.ana, { confirm: "skip", scan: true });

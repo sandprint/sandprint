@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pgTable, text } from "drizzle-orm/pg-core";
 import { afterAll, describe, expect, it } from "vitest";
-import { compare, formatIssues, runCheck } from "../src/check/index.js";
+import { compare, formatIssues, runCheck, warnings } from "../src/check/index.js";
 import type { SandprintConfig } from "../src/core/types.js";
 import { path } from "../src/drizzle/index.js";
 import { analyzeSchema, renderConfig } from "../src/init/index.js";
@@ -157,7 +157,7 @@ describe("check and the salt", () => {
       receipts: { privateKey: "", salt },
       check: { ignore: { leads: "x", sessions: "x", orders: "x", chats: "x", messages: "x" } },
     }) as unknown as SandprintConfig<unknown>;
-  const saltIssues = (salt: string) => compare(base(salt), analysis).filter((i) => i.table === "receipts");
+  const saltIssues = (salt: string) => warnings(analysis, base(salt)).filter((i) => i.table === "receipts");
 
   it("warns about a short or placeholder salt", () => {
     expect(saltIssues("salt")[0]?.message).toContain("never change it");
@@ -174,7 +174,6 @@ describe("check and the salt", () => {
 
 describe("check warnings about indexes", () => {
   it("lists link columns with no index, without failing check", async () => {
-    const { warnings } = await import("../src/check/index.js");
     const { index } = await import("drizzle-orm/pg-core");
     const members = pgTable("members", { id: text("id").primaryKey() });
     const notes = pgTable("notes", { id: text("id").primaryKey(), memberId: text("member_id").references(() => members.id), editedById: text("edited_by_id") });
