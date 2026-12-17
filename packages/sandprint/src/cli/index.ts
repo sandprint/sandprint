@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { closest } from "../core/closest.js";
 import { generateSigningKeys, verifyReceipt } from "../core/receipt.js";
 import { VERSION } from "../core/sandprint.js";
 import { summarize } from "../core/summary.js";
@@ -62,28 +63,6 @@ Options
 const COMMANDS = ["keygen", "verify", "init", "check", "migrate", "preview", "erase", "scan", "status", "resume", "erased", "replay"];
 
 const USAGE: Record<string, string> = { preview: "<user id>", erase: "<user id>", scan: "<user id>", status: "<receipt id>" };
-
-function distance(a: string, b: string): number {
-  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    const current = [i];
-    for (let j = 1; j <= b.length; j++) {
-      current[j] = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
-    }
-    previous = current;
-  }
-  return previous[b.length]!;
-}
-
-function closest(input: string): string | undefined {
-  const word = input.toLowerCase();
-  let best: { name: string; score: number } | undefined;
-  for (const name of COMMANDS) {
-    const score = distance(word, name);
-    if (score <= Math.max(1, Math.floor(name.length / 3)) && (!best || score < best.score)) best = { name, score };
-  }
-  return best?.name;
-}
 
 async function main(): Promise<number> {
   const { positionals, values } = parseArgs({
@@ -330,7 +309,7 @@ async function main(): Promise<number> {
       }
     }
     default: {
-      const guess = closest(command);
+      const guess = closest(command, COMMANDS);
       console.error(`Unknown command "${command}".${guess ? ` Did you mean "${guess}"?` : ""} Run "npx sandprint --help" to see all commands.`);
       return 1;
     }

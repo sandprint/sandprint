@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
+import { didYouMean } from "../core/closest.js";
 import { CHECK_MODE, type Sandprint } from "../core/sandprint.js";
 import type { SandprintConfig } from "../core/types.js";
 import { loadModule } from "../init/load.js";
@@ -172,10 +173,19 @@ export function compare(config: SandprintConfig<unknown>, analysis: Analysis, te
     for (const step of where as Target[]) {
       const table = find(step.name);
       if (!table) {
-        add(`rule "${key}" points to "${step.name}", which is not in the schema`);
+        add(
+          `rule "${key}" points to "${step.name}", which is not in the schema.${didYouMean(
+            step.name,
+            analysis.schema.flatMap((t) => [t.ref, t.dbName]),
+          )}`,
+        );
         broken = true;
       } else if (step.column !== undefined && !table.columns.includes(step.column)) {
-        add(`rule "${key}" links through ${table.dbName}.${step.column}, which is not in the schema`, table.dbName, step.column);
+        add(
+          `rule "${key}" links through ${table.dbName}.${step.column}, which is not in the schema.${didYouMean(step.column, table.columns)}`,
+          table.dbName,
+          step.column,
+        );
         broken = true;
       }
     }

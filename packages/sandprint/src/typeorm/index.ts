@@ -1,5 +1,6 @@
 import type { DataSource, EntityManager, EntityMetadata, EntityTarget, ObjectLiteral } from "typeorm";
 import type { ColumnMetadata } from "typeorm/metadata/ColumnMetadata.js";
+import { didYouMean } from "../core/closest.js";
 import { numbered, type RunSql, sqlStore } from "../core/store.js";
 import type { DbAdapter, DbTx, Row, WhereValue } from "../core/types.js";
 
@@ -61,9 +62,22 @@ function isKeyed(l: TypeOrmRuleLink): l is TypeOrmKeyed {
 }
 
 function resolve(manager: EntityManager, l: TypeOrmLink): { meta: EntityMetadata; column: ColumnMetadata } {
+  if (!manager.connection.hasMetadata(l.entity)) {
+    const name = entityName(l.entity);
+    const known = manager.connection.entityMetadatas.flatMap((m) => [m.name, m.tableName]);
+    throw new Error(`Sandprint: entity "${name}" is not in this data source.${didYouMean(name, known)}`);
+  }
   const meta = manager.connection.getMetadata(l.entity);
   const columns = meta.findColumnsWithPropertyPath(l.column);
   const column = columns[0];
+  if (columns.length === 0) {
+    throw new Error(
+      `Sandprint: "${meta.name}" has no column "${l.column}".${didYouMean(
+        l.column,
+        meta.columns.map((c) => c.propertyPath),
+      )}`,
+    );
+  }
   if (!column || columns.length > 1) {
     throw new Error(`Sandprint: "${meta.name}.${l.column}" must be one column or a many-to-one relation with one join column`);
   }

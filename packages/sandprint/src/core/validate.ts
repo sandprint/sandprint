@@ -15,6 +15,8 @@ export function validate<L>(config: SandprintConfig<L>): void {
   if (config.isolation !== undefined && config.isolation !== "serializable") {
     throw new ConfigError('isolation must be "serializable" or left out');
   }
+  const userProblem = config.db.checkLink?.(config.user.link);
+  if (userProblem) throw new ConfigError(`user.link: ${userProblem}`);
   for (const [name, rule] of Object.entries(config.tables) as [
     string,
     { action: string; reason?: string; fields?: object; resolve?: unknown; link?: unknown; from?: unknown; where?: unknown },
@@ -31,6 +33,10 @@ export function validate<L>(config: SandprintConfig<L>): void {
     }
     if (rule.link === undefined || rule.link === null || (Array.isArray(rule.link) && rule.link.length === 0))
       throw new ConfigError(`table "${name}" has no link`);
+    for (const link of Array.isArray(rule.link) ? rule.link : [rule.link]) {
+      const problem = config.db.checkLink?.(link as L);
+      if (problem) throw new ConfigError(`table "${name}": ${problem}`);
+    }
     if (Array.isArray(rule.link) && rule.from !== undefined) throw new ConfigError(`table "${name}" lists several links, which cannot be used with from`);
     if (rule.action === "keep" && !rule.reason) throw new ConfigError(`table "${name}" is kept but has no reason`);
     if (rule.action === "anonymize" && (!rule.fields || Object.keys(rule.fields).length === 0)) {

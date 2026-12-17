@@ -1,3 +1,4 @@
+import { didYouMean } from "../core/closest.js";
 import { numbered, type RunSql, sqlStore } from "../core/store.js";
 import type { DbAdapter, DbTx, Row } from "../core/types.js";
 
@@ -149,6 +150,18 @@ export function prismaAdapter(client: PrismaLike): DbAdapter<PrismaLink> {
   return {
     ...makeTx(client, dataModel, provider),
     describe: (l) => `${l.model}.${l.field}${l.filter ? ` where ${JSON.stringify(l.filter)}` : ""}`,
+    checkLink(l) {
+      if (!dataModel) return undefined;
+      const model = dataModel.models[l.model];
+      if (!model) return `Prisma model "${l.model}" not found.${didYouMean(l.model, Object.keys(dataModel.models))}`;
+      const first = l.field.split(".")[0]!;
+      if (!model.fields.some((f) => f.name === first))
+        return `"${l.model}" has no field "${first}".${didYouMean(
+          first,
+          model.fields.map((f) => f.name),
+        )}`;
+      return undefined;
+    },
     filter(l, where) {
       if (l.match || l.filter) throw new Error("Sandprint: where can only be used on a link()");
       const fields = dataModel?.models[l.model]?.fields;

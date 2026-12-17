@@ -27,6 +27,7 @@ export interface DbAdapter<L> extends DbTx<L> {
   describe?(link: L): string;
   route?(link: L): { table: string; through: string[] };
   filter?(link: L, where: Record<string, WhereValue>): L;
+  checkLink?(link: L): string | undefined;
   connect?(): Promise<void>;
   close?(): Promise<void>;
 }
