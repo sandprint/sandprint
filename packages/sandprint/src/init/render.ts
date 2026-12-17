@@ -45,7 +45,15 @@ function rule(table: AnalyzedTable, options: RenderOptions): string {
   }
   if (table.action === "keep") {
     lines.push(
-      `reason: ${JSON.stringify(table.keepLink ? "Audit trail. Confirm retention period" : table.why.startsWith("shared record") ? "Shared business record" : "Confirm retention period")}`,
+      `reason: ${JSON.stringify(
+        table.keepLink || table.why.startsWith("audit trail")
+          ? "Audit trail. Confirm retention period"
+          : table.why.startsWith("shared record")
+            ? "Shared business record"
+            : table.why.includes("the reference is cleared")
+              ? "Kept for other people. Only the reference to this user is cleared"
+              : "Confirm retention period",
+      )}`,
     );
     if (table.strip && table.strip.length > 0) lines.push(`strip: [${table.strip.map((s) => JSON.stringify(s)).join(", ")}]`);
     if (table.keepLink) lines.push("keepLink: true");
@@ -57,8 +65,8 @@ function rule(table: AnalyzedTable, options: RenderOptions): string {
 export function reviewItems(analysis: Analysis): string[] {
   const items: string[] = [];
   for (const t of analysis.tables) {
-    if (t.action === "decide") items.push(`${t.dbName}: choose an action (${t.why})`);
-    if (t.action === "keep") items.push(`${t.dbName}: kept (${t.why})`);
+    if (t.action === "decide") items.push(`${t.key === t.ref || t.key === t.dbName ? t.dbName : t.key}: choose an action (${t.why})`);
+    if (t.action === "keep") items.push(`${t.key === t.ref || t.key === t.dbName ? t.dbName : t.key}: kept (${t.why})`);
     if (t.action === "transferOrDelete") items.push(`${t.dbName}: write resolve() (${t.why})`);
     if (t.action === "anonymize") items.push(`${t.dbName}: check anonymized fields`);
   }

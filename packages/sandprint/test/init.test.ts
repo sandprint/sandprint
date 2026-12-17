@@ -51,8 +51,22 @@ describe("analyzeSchema", () => {
   });
 
   it("finds every table linked to users", () => {
-    expect(analysis.tables.map((t) => t.ref).sort()).toEqual(
-      ["auditEvents", "comments", "drafts", "invoices", "likes", "posts", "projects", "sessions", "tags", "widgets", "workspaceMembers", "workspaces"].sort(),
+    expect(analysis.tables.map((t) => t.key).sort()).toEqual(
+      [
+        "auditEvents",
+        "comments",
+        "drafts",
+        "invoices",
+        "likes",
+        "posts",
+        "projects",
+        "projects.updatedById",
+        "sessions",
+        "tags",
+        "widgets",
+        "workspaceMembers",
+        "workspaces",
+      ].sort(),
     );
   });
 
@@ -71,11 +85,12 @@ describe("analyzeSchema", () => {
     expect(byName("projects")).toMatchObject({ linkColumn: "createdById", action: "keep" });
     expect(byName("projects").strip).toBeUndefined();
     expect(byName("projects").keepLink).toBeUndefined();
-    expect(byName("auditEvents")).toMatchObject({ action: "keep", keepLink: true });
-    expect(analysis.warnings).toContain(
-      "updatedById on projects can also hold this user's id. Sandprint only clears createdById. Add rules if those must be cleared too",
-    );
+    expect(byName("auditEvents")).toMatchObject({ action: "keep" });
+    expect(byName("auditEvents").keepLink).toBeUndefined();
+    expect(analysis.tables.find((t) => t.key === "projects.updatedById")).toMatchObject({ dbName: "projects", linkColumn: "updatedById", action: "keep" });
+    expect(analysis.warnings.some((w) => w.includes("Sandprint only clears"))).toBe(false);
     expect(analysis.warnings.some((w) => w.startsWith("createdById has no foreign key on projects, audit_events."))).toBe(true);
+    expect(analysis.warnings.some((w) => w.startsWith("updatedById has no foreign key on projects."))).toBe(true);
   });
 
   it("orders children before the tables they point to", () => {

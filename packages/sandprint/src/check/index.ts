@@ -79,7 +79,9 @@ function target(step: unknown): Target | null {
   const drizzleTable = (step as { table?: Record<symbol, unknown> }).table;
   if (drizzleTable && typeof drizzleTable === "object") {
     const name = drizzleTable[Symbol.for("drizzle:Name")];
-    if (typeof name === "string") return { name };
+    const columns = drizzleTable[Symbol.for("drizzle:Columns")] as Record<string, unknown> | undefined;
+    const column = columns ? Object.keys(columns).find((key) => columns[key] === step) : undefined;
+    if (typeof name === "string") return { name, column };
   }
   const { entity, column } = step as { entity?: unknown; column?: unknown };
   if (entity !== undefined && typeof column === "string") {
@@ -130,7 +132,8 @@ export function compare(config: SandprintConfig<unknown>, analysis: Analysis, te
     }
   }
 
-  const ruled = new Map<string, { key: string; rule: AnyRule }>();
+  const ruled = new Map<string, { key: string; rule: AnyRule }[]>();
+  const covered = new Set<string>();
   for (const [key, rule] of Object.entries(config.tables as Record<string, AnyRule>)) {
     const line = lineOf(text, key);
     const add = (message: string, table = key, column?: string) => issues.push({ table, column, rule: key, message, line });
@@ -163,7 +166,8 @@ export function compare(config: SandprintConfig<unknown>, analysis: Analysis, te
     if (broken) continue;
 
     const table = find((where[0] as Target).name)!;
-    ruled.set(table.dbName, { key, rule });
+    ruled.set(table.dbName, [...(ruled.get(table.dbName) ?? []), { key, rule }]);
+    covered.add(`${table.dbName}.${(where[0] as Target).column ?? ""}`);
     for (const [list, columns] of [
       ["fields", Object.keys(rule.action === "anonymize" ? (rule.fields ?? {}) : {})],
       ["strip", rule.action === "keep" ? (rule.strip ?? []) : []],
@@ -174,15 +178,21 @@ export function compare(config: SandprintConfig<unknown>, analysis: Analysis, te
     }
   }
 
-  const deleting = (name: string) => {
-    const action = ruled.get(name)?.rule.action;
-    return action === "delete" || action === "transferOrDelete";
-  };
+  const deleting = (name: string) => (ruled.get(name) ?? []).some(({ rule }) => rule.action === "delete" || rule.action === "transferOrDelete");
+  const extra = (t: Analysis["tables"][number]) => t.key !== t.ref && t.key !== t.dbName;
 
   for (const t of analysis.tables) {
-    if (ruled.has(t.dbName) || ignored(t.dbName)) continue;
-    const add = (message: string) => issues.push({ table: t.dbName, message });
+    if (covered.has(`${t.dbName}.${t.linkColumn}`) || ignored(t.dbName, t.linkColumn)) continue;
+    const add = (message: string, column?: string) => issues.push({ table: t.dbName, column, message });
+    if (extra(t)) {
+      add(
+        `${t.dbName}.${t.linkColumn} can hold a ${users} id but no rule covers it. Add a rule on that column (keep clears it), or add "${t.dbName}.${t.linkColumn}" to check.ignore with a reason`,
+        t.linkColumn,
+      );
+      continue;
+    }
     if (t.linkKind === "path") {
+      if (ruled.has(t.dbName)) continue;
       const parent = t.via![0]!.dbName;
       if (deleting(parent) && t.linkOnDelete !== "cascade") {
         add(
@@ -191,13 +201,23 @@ export function compare(config: SandprintConfig<unknown>, analysis: Analysis, te
       }
       continue;
     }
+    if (ruled.has(t.dbName)) {
+      if (t.linkKind === "owned") continue;
+      const how = t.linkKind === "name" ? " (guessed from the column name)" : "";
+      add(
+        `${t.dbName}.${t.linkColumn} links to ${users}${how}, but the rules for ${t.dbName} use another column. Add a rule on ${t.linkColumn}, or add "${t.dbName}.${t.linkColumn}" to check.ignore with a reason`,
+        t.linkColumn,
+      );
+      continue;
+    }
     const how = t.linkKind === "name" ? ` (guessed from the column name ${t.linkColumn})` : ` through ${t.linkColumn}`;
     add(`${t.dbName} links to ${users}${how} but has no rule. Add a rule, or add "${t.dbName}" to check.ignore with a reason`);
   }
 
   for (const table of analysis.schema) {
     if (table.dbName === users || table.personal.length === 0) continue;
-    const found = ruled.get(table.dbName);
+    const rules = ruled.get(table.dbName) ?? [];
+    const found = rules[0];
     const linked = analysis.tables.some((t) => t.dbName === table.dbName);
     for (const column of table.personal) {
       if (ignored(table.dbName, column)) continue;
@@ -211,15 +231,18 @@ export function compare(config: SandprintConfig<unknown>, analysis: Analysis, te
         }
         continue;
       }
-      const { rule } = found;
-      if (rule.action === "anonymize" && !(column in (rule.fields ?? {}))) {
+      const handled = rules.some(
+        ({ rule }) =>
+          rule.action === "delete" ||
+          rule.action === "transferOrDelete" ||
+          (rule.action === "anonymize" && column in (rule.fields ?? {})) ||
+          (rule.action === "keep" && (rule.strip ?? []).includes(column)),
+      );
+      if (handled) continue;
+      const main = rules.find(({ rule }) => rule.action === "anonymize") ?? rules.find(({ rule }) => rule.action === "keep");
+      if (main) {
         add(
-          `${table.dbName}.${column} looks like personal data and stays after erase. Add it to fields, or add "${table.dbName}.${column}" to check.ignore with a reason`,
-        );
-      }
-      if (rule.action === "keep" && !(rule.strip ?? []).includes(column)) {
-        add(
-          `${table.dbName}.${column} looks like personal data and stays after erase. Add it to strip, or add "${table.dbName}.${column}" to check.ignore with a reason`,
+          `${table.dbName}.${column} looks like personal data and stays after erase. Add it to ${main.rule.action === "anonymize" ? "fields" : "strip"}, or add "${table.dbName}.${column}" to check.ignore with a reason`,
         );
       }
     }

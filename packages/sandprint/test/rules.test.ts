@@ -89,8 +89,9 @@ describe("init rules", () => {
     expect(rule("grants")).toMatchObject({ linkColumn: "memberId", linkKind: "name" });
   });
 
-  it("keeps audit and history tables", () => {
-    expect(rule("change_history")).toMatchObject({ action: "keep", keepLink: true });
+  it("keeps audit and history tables, and clears the link to the user", () => {
+    expect(rule("change_history")).toMatchObject({ action: "keep" });
+    expect(rule("change_history")!.keepLink).toBeUndefined();
   });
 
   it("keeps rows that someone closed, resolved or approved", () => {

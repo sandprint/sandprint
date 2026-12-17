@@ -19,6 +19,13 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 - CI runs the lock tests against a real Postgres.
 - `erase(id, { confirm, strict: true })` and `erase --strict` stop with `ConfirmationError` code `"changed"` when rows were added or removed since the preview. The token now holds the row count of each rule.
 
+### Changed
+
+- `init` makes a rule for every column that can hold the user's id, not one per table. A table with `created_by_id`, `updated_by_id` and `deleted_by_id` gets three rules, named like `documents.updatedById`, and the users table gets rules for its own columns like `invited_by_id`. Columns named like `*_by_id`, `*_by` with a past-tense verb, or `actor_id` count, with or without a foreign key.
+- `init` no longer keeps the link to the user in audit tables. They keep the rows and clear the user reference. When that column cannot be empty, the rule says `decide`. Only names like `audit`, `log`, `trail` and `history` count as audit tables now, so tables like `processing_activities` or `events` are treated as normal data.
+- `init` marks a kept rule `decide` when its link column cannot be empty, since clearing it would fail.
+- `check` compares rules column by column, using the same analysis as `init`. A table with a rule for `created_by_id` but not `updated_by_id` now fails and names the missing column. `check.ignore` accepts `"table.column"` for one column. Configs that passed before can now report missing columns.
+
 ### Fixed
 
 - A rule with a `path()` through a table now runs before the rule that deletes or unlinks rows in that table, without `after`. Before, the path rule could run second and find nothing. An explicit `after` still wins. Custom adapters can add `route(link)` to take part.

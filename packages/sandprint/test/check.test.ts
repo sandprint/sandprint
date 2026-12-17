@@ -95,9 +95,15 @@ describe("check", () => {
 
 describe("init and check together", () => {
   it("lists personal data init keeps on purpose under check.ignore", () => {
-    const auditLogs = pgTable("audit_logs", { id: text("id").primaryKey(), userId: text("user_id").references(() => users.id), ipAddress: text("ip_address") });
+    const auditLogs = pgTable("audit_logs", {
+      id: text("id").primaryKey(),
+      userId: text("user_id").references(() => users.id),
+      ipAddress: text("ip_address").notNull(),
+      userAgent: text("user_agent"),
+    });
     const own = analyzeSchema([{ importPath: "./schema", module: { users, auditLogs } }]);
     const rendered = renderConfig(own, { schemaImports: ["./schema"], dbImport: "./db" });
+    expect(rendered).toContain('strip: ["userAgent"]');
     expect(rendered).toContain('  check: {\n    ignore: {\n      "audit_logs.ipAddress": "Kept on purpose: audit trail or history');
   });
 });

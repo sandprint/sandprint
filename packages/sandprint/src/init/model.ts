@@ -75,10 +75,9 @@ const PERSON_TABLE =
   /(^|_)(users?|(user|member|customer)_?profiles?|profiles|contacts?|customers?|clients?|members?|persons?|people|employees?|staff|patients?|leads?|subscribers?|applicants?|candidates?|guests?|attendees?|authors?|accounts?)$/i;
 const CONTENT = /(^|_)(body|content|text|message|comment|note|description)$/i;
 const OWNER_LINK = /^(user|author|owner|creator|member|account)(_?id)?$/i;
-const AUDIT_LINK =
-  /^(created|updated|modified|last_?modified|deleted|approved|reviewed|archived|resolved|closed|completed|submitted|published|invited|requested|rejected|cancell?ed|uploaded|verified|reported|flagged)_?by(_?[a-z]+?)?(_?id)?$/i;
-const AUDIT_TABLE = /audit|log|event|history|activity|trail/i;
-const AUDIT_ONLY = /audit|(^|_)logs?$|trail|(^|_)history$/i;
+const AUDIT_LINK = /^([a-z]+_)*[a-z]+(ed|en)_by(_[a-z]+)?(_id)?$|^([a-z]+_)+by(_[a-z]+)?_id$|^actor(_[a-z]+)?(_id)?$/i;
+const AUDIT_TABLE = /audit|(^|_)logs?($|_)|trail|(^|_)histor(y|ies)($|_)|activity_?logs?|event_?logs?|changelogs?/i;
+const AUDIT_ONLY = /audit|(^|_)logs?$|trail|(^|_)histor(y|ies)$/i;
 const MAX_PATH = 3;
 const BILLING_PARENT = /subscription|plan|license|seat/i;
 const FINANCIAL = /(^|[_\s])bills?($|[_\s])|invoice|payment|order|purchase|sale|transaction|receipt|charge|refund|billing|ledger|tax|payout/i;
@@ -171,16 +170,27 @@ function suggest(table: ModelTable, linkKey: string, context: SuggestContext): P
       : "";
   const link = table.columns.find((c) => c.key === linkKey);
 
+  const requiredLink = Boolean(link?.notNull) && context.onDelete !== "set null";
+  const auditKeep = (): Pick<AnalyzedTable, "action" | "why" | "strip"> =>
+    requiredLink
+      ? {
+          action: "decide",
+          why: `audit trail, but ${linkKey} cannot be empty, so it cannot be cleared. Choose delete, or keep with keepLink: true if you must keep who did what`,
+        }
+      : { action: "keep", why: `audit trail or history. Rows are kept and the user reference is cleared${left}. Confirm retention`, strip: clearable };
+
   if (table.junction) return { action: "delete", why: "link table between the user and other rows" };
   if (link && isAuditLink(link)) {
-    if (AUDIT_TABLE.test(name)) {
-      return { action: "keep", why: "audit trail, usually kept for security or legal reasons. Confirm retention", keepLink: true };
+    if (AUDIT_TABLE.test(name)) return auditKeep();
+    if (requiredLink) {
+      return {
+        action: "decide",
+        why: `shared record the user only created, but ${linkKey} cannot be empty, so it cannot be cleared. Choose delete or transferOrDelete`,
+      };
     }
     return { action: "keep", why: `shared record the user only created. Kept, and the user reference is removed${left}`, strip: clearable };
   }
-  if (tableWords(table).some((w) => AUDIT_ONLY.test(w))) {
-    return { action: "keep", why: "audit trail or history, usually kept for security or legal reasons. Confirm retention", keepLink: true };
-  }
+  if (tableWords(table).some((w) => AUDIT_ONLY.test(w))) return auditKeep();
   if (FINANCIAL.test(name) || context.billingParent) {
     return { action: "keep", why: `looks financial. Confirm how long the law says to keep it${left}`, strip: clearable };
   }
@@ -225,7 +235,6 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
 
   const warnings: string[] = [];
   const noForeignKey = new Map<string, string[]>();
-  const extraStamps = new Map<string, string[]>();
   const unlinkedPersonal: { table: ModelTable; columns: string[] }[] = [];
   const linked: { table: ModelTable; linkKey: string; linkKind: AnalyzedTable["linkKind"]; onDelete?: OnDelete; relation?: string }[] = [];
 
@@ -236,13 +245,6 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
       const isAudit = (key: string) => AUDIT_LINK.test(snake(key));
       const preferred = toUsers.find((fk) => /^user/i.test(fk.columnKey)) ?? toUsers.find((fk) => !isAudit(fk.columnKey)) ?? toUsers[0]!;
       linked.push({ table, linkKey: preferred.columnKey, linkKind: "foreignKey", onDelete: preferred.onDelete, relation: preferred.relation });
-      if (toUsers.length > 1) {
-        const rest = toUsers
-          .filter((fk) => fk !== preferred)
-          .map((fk) => fk.columnKey)
-          .join(", ");
-        warnings.push(`${table.dbName}: links to ${users.dbName} in more than one column. Sandprint uses "${preferred.columnKey}". Check ${rest}`);
-      }
       continue;
     }
     const candidates = table.columns.filter((c) => !c.primary && !table.foreignKeys.some((fk) => fk.columnKey === c.key) && !pointsElsewhere(c, users, tables));
@@ -250,22 +252,10 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
     if (byName) {
       linked.push({ table, linkKey: byName.key, linkKind: "name" });
       group(noForeignKey, byName.key, table.dbName);
-      const otherStamps = candidates.filter((c) => c !== byName && isAuditLink(c)).map((c) => c.key);
-      if (otherStamps.length > 0 && isAuditLink(byName) && !AUDIT_TABLE.test(tableWords(table).join(" "))) {
-        group(extraStamps, `${otherStamps.join(", ")}|${byName.key}`, table.dbName);
-      }
       continue;
     }
     const personal = table.columns.filter((c) => isPersonal(c, table)).map((c) => c.key);
     if (personal.length > 0) unlinkedPersonal.push({ table, columns: personal });
-  }
-
-  for (const [column, names] of noForeignKey) {
-    warnings.push(`${column} has no foreign key on ${names.join(", ")}. Sandprint guessed it holds a ${users.dbName} id. Confirm, or remove those rules`);
-  }
-  for (const [key, names] of extraStamps) {
-    const [stamps, cleared] = key.split("|");
-    warnings.push(`${stamps} on ${names.join(", ")} can also hold this user's id. Sandprint only clears ${cleared}. Add rules if those must be cleared too`);
   }
 
   const keyOf = (t: ModelTable) => (options.keyBy === "dbName" ? t.dbName : t.ref);
@@ -307,6 +297,51 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
       action: "delete",
       why: `the user's own row: ${users.dbName}.${fk.columnKey} points to one per user. Deleted after the user row`,
     });
+  }
+
+  const extras: AnalyzedTable[] = [];
+  for (const table of tables) {
+    const main = result.get(table);
+    const columns = [
+      ...table.foreignKeys
+        .filter((fk) => fk.target === users && fk.onDelete !== "set null" && fk.onDelete !== "cascade")
+        .map((fk) => ({ key: fk.columnKey, kind: "foreignKey" as const, onDelete: fk.onDelete, relation: fk.relation })),
+      ...table.columns
+        .filter(
+          (c) =>
+            !c.primary &&
+            !table.foreignKeys.some((fk) => fk.columnKey === c.key) &&
+            !pointsElsewhere(c, users, tables) &&
+            (isOwnerLink(c) || isAuditLink(c)) &&
+            !(table === users && isOwnerLink(c)),
+        )
+        .map((c) => ({ key: c.key, kind: "name" as const, onDelete: undefined, relation: undefined })),
+    ].filter((c) => c.key !== main?.linkColumn && !(table === users && c.key === idColumn));
+    for (const column of columns) {
+      const required = table.columns.find((c) => c.key === column.key)?.notNull;
+      if (column.kind === "name") group(noForeignKey, column.key, table.dbName);
+      const whose = table === users ? "other users' rows" : "rows that are kept";
+      extras.push({
+        source: table.source,
+        key: `${keyOf(table)}.${column.key}`,
+        ref: table.ref,
+        dbName: table.dbName,
+        linkColumn: column.key,
+        linkKind: column.kind,
+        linkOnDelete: column.onDelete,
+        relation: column.relation,
+        after: [],
+        ...(required
+          ? {
+              action: "decide" as const,
+              why: `${column.key} can hold this user's id in ${whose}, and it cannot be empty. Choose delete, transferOrDelete, or keep with keepLink: true`,
+            }
+          : { action: "keep" as const, why: `${column.key} can hold this user's id in ${whose}. The rows are kept and the reference is cleared` }),
+      });
+    }
+  }
+  for (const [column, names] of noForeignKey) {
+    warnings.push(`${column} has no foreign key on ${names.join(", ")}. Sandprint guessed it holds a ${users.dbName} id. Confirm, or remove those rules`);
   }
 
   const removesRows = (t: AnalyzedTable) => t.action === "delete" || t.action === "transferOrDelete" || t.action === "decide";
@@ -466,7 +501,7 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
     if (rule.action === "keep" && rule.strip?.length === 0) delete rule.strip;
   }
 
-  const list = [...result.values()];
+  const list = [...result.values(), ...extras];
   const order = orderTables(Object.fromEntries(list.map((t) => [t.key, { after: t.after }])));
   list.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
 
