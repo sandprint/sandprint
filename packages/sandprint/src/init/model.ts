@@ -44,6 +44,8 @@ export interface AnalyzedTable {
   action: SuggestedAction;
   why: string;
   fields?: Record<string, string | null>;
+  where?: Record<string, string>;
+  guessed?: boolean;
   strip?: string[];
   keepLink?: boolean;
   after: string[];
@@ -134,6 +136,29 @@ function pointsElsewhere(column: ModelColumn, users: ModelTable, tables: ModelTa
         .map(singular)
         .some((n) => n === target || n.endsWith(`_${target}`)),
   );
+}
+
+function impliedTable(column: ModelColumn, users: ModelTable, tables: ModelTable[]): ModelTable | undefined {
+  if (!/_?id$/i.test(column.key) && !/_id$/i.test(column.dbName)) return undefined;
+  const target = impliedTarget(column);
+  return tables.find(
+    (t) =>
+      t !== users &&
+      tableWords(t)
+        .map(singular)
+        .some((n) => n === target || n.endsWith(`_${target}`)),
+  );
+}
+
+function typedPairs(table: ModelTable): { type: ModelColumn; id: ModelColumn }[] {
+  const pairs: { type: ModelColumn; id: ModelColumn }[] = [];
+  for (const id of table.columns) {
+    const stem = snake(id.key).match(/^(.+)_id$/)?.[1];
+    if (!stem || id.primary || table.foreignKeys.some((fk) => fk.columnKey === id.key)) continue;
+    const type = table.columns.find((c) => snake(c.key) === `${stem}_type`);
+    if (type) pairs.push({ type, id });
+  }
+  return pairs;
 }
 
 function pickUsers(tables: ModelTable[], wanted?: string): ModelTable {
@@ -343,6 +368,25 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
   for (const [column, names] of noForeignKey) {
     warnings.push(`${column} has no foreign key on ${names.join(", ")}. Sandprint guessed it holds a ${users.dbName} id. Confirm, or remove those rules`);
   }
+  const userWord = singular(snake(users.dbName));
+  for (const table of tables) {
+    if (table === users) continue;
+    for (const { type, id } of typedPairs(table)) {
+      if (result.get(table)?.linkColumn === id.key || extras.some((e) => e.dbName === table.dbName && e.linkColumn === id.key)) continue;
+      extras.push({
+        source: table.source,
+        key: result.has(table) || extras.some((e) => e.dbName === table.dbName) ? `${keyOf(table)}.${id.key}` : keyOf(table),
+        ref: table.ref,
+        dbName: table.dbName,
+        linkColumn: id.key,
+        linkKind: "name",
+        where: { [type.key]: userWord },
+        after: [],
+        action: "decide",
+        why: `${id.key} holds ids of different kinds of rows, depending on ${type.key}. Set where to the ${type.key} value your app uses for ${users.dbName} (Sandprint guessed "${userWord}"), then choose an action. If it also holds ids of other rows that belong to the user, like their sessions, add a path() rule with a where for each`,
+      });
+    }
+  }
 
   const removesRows = (t: AnalyzedTable) => t.action === "delete" || t.action === "transferOrDelete" || t.action === "decide";
   const blockers = new Map<string, string[]>();
@@ -350,12 +394,24 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
   const handledByDb = (fk: ModelForeignKey) => fk.onDelete === "cascade" || fk.onDelete === "set null";
   const followable = (t: AnalyzedTable) => t.action !== "transferOrDelete";
 
+  const relationNames = tables.some((t) => t.foreignKeys.some((fk) => fk.relation));
   let frontier = new Set([...result.keys()].filter((t) => result.get(t)!.linkKind !== "owned"));
   for (let depth = 0; depth < MAX_PATH && frontier.size > 0; depth++) {
     const next = new Set<ModelTable>();
     for (const table of tables) {
       if (table === users || result.has(table)) continue;
-      const options = table.foreignKeys.filter(
+      const implied: ModelForeignKey[] = relationNames
+        ? []
+        : table.columns
+            .filter((c) => !c.primary && !table.foreignKeys.some((fk) => fk.columnKey === c.key) && !typedPairs(table).some((p) => p.id === c))
+            .flatMap((c) => {
+              const target = impliedTable(c, users, tables);
+              const targetKey = target?.columns.find((t) => t.primary)?.key;
+              return target && targetKey && target !== table
+                ? [{ columnKey: c.key, target, targetKey, guessed: true } as ModelForeignKey & { guessed: true }]
+                : [];
+            });
+      const options = [...table.foreignKeys, ...implied].filter(
         (fk) => fk.target !== table && fk.onDelete !== "set null" && frontier.has(fk.target) && followable(result.get(fk.target)!),
       );
       const rank = (f: ModelForeignKey) => ["delete", "decide"].indexOf(result.get(f.target)!.action) + 1 || 3;
@@ -384,6 +440,9 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
         via: [{ source: parent.source, ref: parent.ref, dbName: parent.dbName, column: parent.linkColumn, relation: parent.relation }, ...(parent.via ?? [])],
         after: [],
         ...suggestion,
+        ...((fk as { guessed?: boolean }).guessed
+          ? { guessed: true, why: `${suggestion.why}. ${fk.columnKey} has no foreign key, so Sandprint guessed it points to ${parent.dbName}. Confirm` }
+          : {}),
       });
       if (!parent.after.includes(keyOf(table))) parent.after.push(keyOf(table));
       next.add(table);

@@ -25,6 +25,8 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 - `init` makes a rule for every column that can hold the user's id, not one per table. A table with `created_by_id`, `updated_by_id` and `deleted_by_id` gets three rules, named like `documents.updatedById`, and the users table gets rules for its own columns like `invited_by_id`. Columns named like `*_by_id`, `*_by` with a past-tense verb, or `actor_id` count, with or without a foreign key.
 - `init` no longer keeps the link to the user in audit tables. They keep the rows and clear the user reference. When that column cannot be empty, the rule says `decide`. Only names like `audit`, `log`, `trail` and `history` count as audit tables now, so tables like `processing_activities` or `events` are treated as normal data.
 - `init` marks a kept rule `decide` when its link column cannot be empty, since clearing it would fail.
+- `init` finds column pairs like `entity_type` and `entity_id`, where the id can belong to different kinds of rows. It writes a `decide` rule with a `where` to fill in.
+- `init` follows a column named after a table that is already linked to the user, like `session_id`, even with no foreign key, and suggests a `path()` rule. The rule says the link was guessed. Prisma schemas are skipped here, since Prisma paths need a relation.
 - `check` compares rules column by column, using the same analysis as `init`. A table with a rule for `created_by_id` but not `updated_by_id` now fails and names the missing column. `check.ignore` accepts `"table.column"` for one column. Configs that passed before can now report missing columns.
 
 ### Fixed
