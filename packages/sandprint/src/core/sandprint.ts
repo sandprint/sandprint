@@ -79,6 +79,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
   const changesLink = (rule: TableRule<L>) =>
     rule.action === "delete" ||
     rule.action === "transferOrDelete" ||
+    rule.action === "unlink" ||
     (rule.from === undefined && (rule.action === "anonymize" || rule.action === "keep") && !rule.keepLink);
   const implied: [string, string][] = [];
   for (const [first, route] of Object.entries(routes)) {
@@ -123,6 +124,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
         const value = target(table, userId, userRow);
         const item: PlanItem = { table, label: rule.label, action: rule.action, rows: 0 };
         if (rule.action === "keep") Object.assign(item, { reason: rule.reason, cleared: rule.strip });
+        if (rule.action === "unlink" && rule.reason) item.reason = rule.reason;
         if (rule.action === "anonymize") item.cleared = Object.keys(rule.fields);
         if (value === null) return item;
         item.rows = await db.count(rule.link, value);
@@ -197,6 +199,10 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
             ? await tx.update(rule.link, value, Object.fromEntries(strip.map((f) => [f, null])), { unlink: unlink && !rule.keepLink })
             : await tx.count(rule.link, value);
         results.push({ table, action: "keep", rows, reason: rule.reason, stripped: strip.length > 0 ? strip : undefined });
+        break;
+      }
+      case "unlink": {
+        results.push({ table, action: "unlink", rows: await tx.update(rule.link, value, {}, { unlink: true }) });
         break;
       }
       case "transferOrDelete": {
@@ -335,7 +341,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
         for (const table of [...before, ...owned]) {
           const rule = tables[table]!;
           const value = target(table, userId, userRow);
-          const unlinked = rule.from === undefined && (rule.action === "anonymize" || rule.action === "keep") && !rule.keepLink;
+          const unlinked = rule.action === "unlink" || (rule.from === undefined && (rule.action === "anonymize" || rule.action === "keep") && !rule.keepLink);
           if (value !== null && (rule.action === "delete" || rule.action === "transferOrDelete" || unlinked)) {
             const rows = await tx.count(rule.link, value);
             if (rows > 0) leftovers.push({ table, rows });

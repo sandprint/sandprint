@@ -258,7 +258,7 @@ export function summary(result: InitResult): string {
     `ORM: ${result.orm}`,
     `Users table: ${analysis.users.dbName}`,
     `Linked tables: ${analysis.tables.length}`,
-    `  delete ${count("delete")}, anonymize ${count("anonymize")}, keep ${count("keep")}, transferOrDelete ${count("transferOrDelete")}, decide ${count("decide")}`,
+    `  delete ${count("delete")}, anonymize ${count("anonymize")}, keep ${count("keep")}, unlink ${count("unlink")}, transferOrDelete ${count("transferOrDelete")}, decide ${count("decide")}`,
   ];
   const review = reviewItems(analysis);
   if (review.length > 0) lines.push("", "Review:", ...review.map((r) => `  - ${r}`));

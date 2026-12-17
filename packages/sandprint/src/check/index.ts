@@ -26,7 +26,7 @@ export interface CheckResult {
 }
 
 const CONFIG_FILES = ["sandprint.config.ts", "sandprint.config.mts", "sandprint.config.js", "sandprint.config.mjs"];
-const ACTIONS = new Set(["delete", "anonymize", "keep", "transferOrDelete"]);
+const ACTIONS = new Set(["delete", "anonymize", "keep", "unlink", "transferOrDelete"]);
 
 type AnyRule = { link?: unknown; action?: string; reason?: string; fields?: Record<string, unknown>; strip?: string[] };
 
@@ -154,8 +154,8 @@ export function compare(config: SandprintConfig<unknown>, analysis: Analysis, te
     if (!rule.action || !ACTIONS.has(rule.action)) {
       add(
         rule.action === "decide"
-          ? `rule "${key}" still says decide. Choose delete, anonymize or keep`
-          : `rule "${key}" has action "${rule.action}". Choose delete, anonymize, keep or transferOrDelete`,
+          ? `rule "${key}" still says decide. Choose delete, anonymize, keep, unlink or transferOrDelete`
+          : `rule "${key}" has action "${rule.action}". Choose delete, anonymize, keep, unlink or transferOrDelete`,
       );
     }
     if (rule.action === "keep" && !rule.reason) add(`rule "${key}" keeps rows but has no reason`);

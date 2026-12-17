@@ -13,6 +13,7 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 - `beforeCommit({ db, userId, receipt, replay })` in the config runs inside the erase transaction, after the check. The app can write its own audit record there, and if the hook throws, the whole erase rolls back.
 - `isolation: "serializable"` in the config runs the erase in a serializable transaction on Postgres and MySQL.
 - CI runs the lock tests against a real Postgres.
+- `action: "unlink"` keeps the rows and clears only the link to the user. It says what it does, unlike `keep` without `keepLink`, which does the same. A reason is optional. `init` now writes `unlink` for the extra user columns.
 - `keygen` also prints a random salt, and `keygen --env` prints `SANDPRINT_PRIVATE_KEY`, `SANDPRINT_PUBLIC_KEY` and `SANDPRINT_SALT` lines for a `.env` file.
 - `check` warns about link columns with no index, since each erase then reads the whole table while holding locks. Warnings are printed but do not fail `check`. Drizzle, Prisma and TypeORM indexes are read from the schema.
 - `check` warns when `receipts.salt` is short or looks like a placeholder, and says to never change it, since a new salt stops `erased` and `replay` from matching earlier erasures.

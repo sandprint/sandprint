@@ -1,4 +1,4 @@
-export type Action = "delete" | "anonymize" | "keep" | "transferOrDelete";
+export type Action = "delete" | "anonymize" | "keep" | "unlink" | "transferOrDelete";
 
 export type Row = Record<string, unknown>;
 
@@ -99,13 +99,18 @@ export interface KeepRule<L> extends BaseRule<L> {
   keepLink?: boolean;
 }
 
+export interface UnlinkRule<L> extends BaseRule<L> {
+  action: "unlink";
+  reason?: string;
+}
+
 export interface TransferOrDeleteRule<L> extends BaseRule<L> {
   action: "transferOrDelete";
   key?: string[];
   resolve(input: { row: Row; userId: string; db: unknown }): Promise<TransferOutcome>;
 }
 
-export type TableRule<L> = DeleteRule<L> | AnonymizeRule<L> | KeepRule<L> | TransferOrDeleteRule<L>;
+export type TableRule<L> = DeleteRule<L> | AnonymizeRule<L> | KeepRule<L> | UnlinkRule<L> | TransferOrDeleteRule<L>;
 
 export type ServiceState = JobState;
 

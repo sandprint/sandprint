@@ -1,6 +1,6 @@
 import { orderTables } from "../core/graph.js";
 
-export type SuggestedAction = "delete" | "anonymize" | "keep" | "transferOrDelete" | "decide";
+export type SuggestedAction = "delete" | "anonymize" | "keep" | "unlink" | "transferOrDelete" | "decide";
 
 export interface ModelColumn {
   key: string;
@@ -243,7 +243,7 @@ function suggest(table: ModelTable, linkKey: string, context: SuggestContext): P
     return { action: "delete", why: `the user's own data, named after ${context.users.dbName}` };
   }
   if (context.onDelete === "cascade") return { action: "delete", why: "your schema already deletes these rows with the user (ON DELETE CASCADE)" };
-  return { action: "decide", why: "not sure. Choose delete, anonymize or keep" };
+  return { action: "decide", why: "not sure. Choose delete, anonymize, keep or unlink" };
 }
 
 function group(map: Map<string, string[]>, key: string, value: string): void {
@@ -363,7 +363,7 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
               action: "decide" as const,
               why: `${column.key} can hold this user's id in ${whose}, and it cannot be empty. Choose delete, transferOrDelete, or keep with keepLink: true`,
             }
-          : { action: "keep" as const, why: `${column.key} can hold this user's id in ${whose}. The rows are kept and the reference is cleared` }),
+          : { action: "unlink" as const, why: `${column.key} can hold this user's id in ${whose}. The rows are kept and the reference is cleared` }),
       });
     }
   }

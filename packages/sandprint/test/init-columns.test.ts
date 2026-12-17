@@ -35,13 +35,13 @@ const rule = (key: string) => analysis.tables.find((t) => t.key === key);
 describe("init makes a rule for every column that can hold the user's id", () => {
   it("covers every *_by_id column in a table, not only one", () => {
     expect(rule("documents")).toMatchObject({ linkColumn: "createdById", action: "keep" });
-    expect(rule("documents.updatedById")).toMatchObject({ dbName: "documents", linkColumn: "updatedById", linkKind: "foreignKey", action: "keep" });
-    expect(rule("documents.deletedById")).toMatchObject({ linkColumn: "deletedById", action: "keep" });
+    expect(rule("documents.updatedById")).toMatchObject({ dbName: "documents", linkColumn: "updatedById", linkKind: "foreignKey", action: "unlink" });
+    expect(rule("documents.deletedById")).toMatchObject({ linkColumn: "deletedById", action: "unlink" });
   });
 
   it("covers the users table pointing at itself", () => {
-    expect(rule("staff.invitedById")).toMatchObject({ dbName: "staff", linkColumn: "invitedById", action: "keep" });
-    expect(rule("staff.approvedById")).toMatchObject({ linkKind: "name", action: "keep" });
+    expect(rule("staff.invitedById")).toMatchObject({ dbName: "staff", linkColumn: "invitedById", action: "unlink" });
+    expect(rule("staff.approvedById")).toMatchObject({ linkKind: "name", action: "unlink" });
     expect(rule("staff.invitedById")!.why).toContain("other users' rows");
   });
 
@@ -69,7 +69,7 @@ describe("init makes a rule for every column that can hold the user's id", () =>
 
   it("renders the extra rules with their own names", () => {
     const text = renderConfig(analysis, { schemaImports: ["./schema"], dbImport: "./db" });
-    expect(text).toContain('"documents.updatedById": {\n      link: schema.documents.updatedById,\n      action: "keep",');
+    expect(text).toContain('"documents.updatedById": {\n      link: schema.documents.updatedById,\n      action: "unlink",\n    },');
     expect(text).toContain('"staff.invitedById": {\n      link: schema.staff.invitedById,');
     expect(text).not.toMatch(/^\s+keepLink: true,$/m);
   });
@@ -81,10 +81,10 @@ function config(tables: Record<string, unknown>, ignore?: Record<string, string>
 
 const complete = {
   documents: { link: documents.createdById, action: "keep", reason: "Shared" },
-  "documents.updatedById": { link: documents.updatedById, action: "keep", reason: "Shared" },
-  "documents.deletedById": { link: documents.deletedById, action: "keep", reason: "Shared" },
-  "staff.invitedById": { link: staff.invitedById, action: "keep", reason: "Other staff" },
-  "staff.approvedById": { link: staff.approvedById, action: "keep", reason: "Other staff" },
+  "documents.updatedById": { link: documents.updatedById, action: "unlink" },
+  "documents.deletedById": { link: documents.deletedById, action: "unlink" },
+  "staff.invitedById": { link: staff.invitedById, action: "unlink" },
+  "staff.approvedById": { link: staff.approvedById, action: "unlink" },
   grants: { link: grants.revokedById, action: "keep", reason: "Access history" },
   auditLogs: { link: auditLogs.actorId, action: "delete" },
   changeHistory: { link: changeHistory.changedById, action: "keep", reason: "History" },
@@ -136,10 +136,10 @@ describe("the extra rules work when erasing", () => {
       user: { link: staff.id },
       tables: {
         documents: { link: documents.createdById, action: "keep", reason: "Shared" },
-        "documents.updatedById": { link: documents.updatedById, action: "keep", reason: "Shared" },
-        "documents.deletedById": { link: documents.deletedById, action: "keep", reason: "Shared" },
-        "staff.invitedById": { link: staff.invitedById, action: "keep", reason: "Other staff" },
-        "staff.approvedById": { link: staff.approvedById, action: "keep", reason: "Other staff" },
+        "documents.updatedById": { link: documents.updatedById, action: "unlink" },
+        "documents.deletedById": { link: documents.deletedById, action: "unlink" },
+        "staff.invitedById": { link: staff.invitedById, action: "unlink" },
+        "staff.approvedById": { link: staff.approvedById, action: "unlink" },
       },
       receipts: { privateKey: generateSigningKeys().privateKey, salt: "columns" },
     });

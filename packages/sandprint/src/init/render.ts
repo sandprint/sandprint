@@ -77,7 +77,7 @@ export function reviewItems(analysis: Analysis): string[] {
   const items: string[] = [];
   for (const t of analysis.tables) {
     if (t.action === "decide") items.push(`${t.key === t.ref || t.key === t.dbName ? t.dbName : t.key}: choose an action (${t.why})`);
-    if (t.action === "keep") items.push(`${t.key === t.ref || t.key === t.dbName ? t.dbName : t.key}: kept (${t.why})`);
+    if (t.action === "keep" || t.action === "unlink") items.push(`${t.key === t.ref || t.key === t.dbName ? t.dbName : t.key}: kept (${t.why})`);
     if (t.action === "transferOrDelete") items.push(`${t.dbName}: write resolve() (${t.why})`);
     if (t.action === "anonymize") items.push(`${t.dbName}: check anonymized fields`);
   }

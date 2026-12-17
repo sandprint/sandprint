@@ -1,7 +1,7 @@
 import { ConfigError } from "./errors.js";
 import type { SandprintConfig } from "./types.js";
 
-const ACTIONS = new Set(["delete", "anonymize", "keep", "transferOrDelete"]);
+const ACTIONS = new Set(["delete", "anonymize", "keep", "unlink", "transferOrDelete"]);
 
 export function validate<L>(config: SandprintConfig<L>): void {
   if (!config.receipts?.privateKey) throw new ConfigError("receipts.privateKey is missing. Create one with `npx sandprint keygen`");
@@ -27,7 +27,7 @@ export function validate<L>(config: SandprintConfig<L>): void {
       if (!config.db.filter) throw new ConfigError(`table "${name}" has where, but this database adapter does not support it`);
     }
     if (!ACTIONS.has(rule.action)) {
-      throw new ConfigError(`table "${name}" has action "${rule.action}". Choose delete, anonymize, keep or transferOrDelete`);
+      throw new ConfigError(`table "${name}" has action "${rule.action}". Choose delete, anonymize, keep, unlink or transferOrDelete`);
     }
     if (rule.link === undefined || rule.link === null) throw new ConfigError(`table "${name}" has no link`);
     if (rule.action === "keep" && !rule.reason) throw new ConfigError(`table "${name}" is kept but has no reason`);
@@ -36,6 +36,9 @@ export function validate<L>(config: SandprintConfig<L>): void {
     }
     if (rule.action === "transferOrDelete" && typeof rule.resolve !== "function") {
       throw new ConfigError(`table "${name}" needs a resolve() function`);
+    }
+    if (rule.action === "unlink" && (rule.from !== undefined || (rule.link && typeof rule.link === "object" && "sandprintPath" in rule.link))) {
+      throw new ConfigError(`table "${name}" unlinks, which needs a link straight to the user's id column, not from or path()`);
     }
     if (rule.from !== undefined && (typeof rule.from !== "string" || rule.action === "transferOrDelete")) {
       throw new ConfigError(`table "${name}" has from, which must name a field of the user row and cannot be used with transferOrDelete`);
