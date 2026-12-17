@@ -36,6 +36,7 @@ Commands
   erase <user id>                 Erase a selected user's data. Shows the preview and asks you to type the user id
     --reason <text>               Saved in the receipt
     --confirm <token>             The token from "sandprint preview". Needed when there is no terminal to ask in
+    --strict                      Stop if rows were added or removed since the preview
   scan <user id> [--json]         Search every text and JSON column for the user's id and user.show values
     --value <text>                Also search for this value, like an old email (repeatable)
   status <receipt id>             Show a receipt and the state of its service jobs
@@ -100,6 +101,7 @@ async function main(): Promise<number> {
       reason: { type: "string" },
       confirm: { type: "string" },
       value: { type: "string", multiple: true },
+      strict: { type: "boolean" },
       print: { type: "boolean" },
       json: { type: "boolean" },
       force: { type: "boolean" },
@@ -243,7 +245,7 @@ async function main(): Promise<number> {
             }
             confirm = plan.token;
           }
-          console.log(JSON.stringify(await sandprint.erase(arg!, { reason: values.reason, confirm }), null, 2));
+          console.log(JSON.stringify(await sandprint.erase(arg!, { reason: values.reason, confirm, strict: values.strict }), null, 2));
           return 0;
         }
         if (command === "scan") {

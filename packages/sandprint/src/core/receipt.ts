@@ -41,6 +41,7 @@ export interface ConfirmClaims {
   rules: string;
   createdAt: string;
   expiresAt: string;
+  counts?: Record<string, number>;
 }
 
 export function signConfirm(claims: ConfirmClaims, privateKeyPem: string): string {

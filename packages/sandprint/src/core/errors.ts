@@ -37,6 +37,7 @@ const CONFIRM_MESSAGES = {
   user: "the confirmation token is for another user",
   expired: "the confirmation token expired. Run preview again",
   rules: "the rules changed since the preview. Run preview again",
+  changed: "the data changed since the preview. Run preview again",
 } as const;
 
 export class ConfirmationError extends Error {

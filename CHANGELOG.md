@@ -17,6 +17,7 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 - `beforeCommit({ db, userId, receipt, replay })` in the config runs inside the erase transaction, after the check. The app can write its own audit record there, and if the hook throws, the whole erase rolls back.
 - `isolation: "serializable"` in the config runs the erase in a serializable transaction on Postgres and MySQL.
 - CI runs the lock tests against a real Postgres.
+- `erase(id, { confirm, strict: true })` and `erase --strict` stop with `ConfirmationError` code `"changed"` when rows were added or removed since the preview. The token now holds the row count of each rule.
 
 ### Fixed
 

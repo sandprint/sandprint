@@ -1,5 +1,5 @@
 import { CONFIRM_MINUTES, checkConfirm, rulesOf } from "./confirm.js";
-import { ConfigError, NeedsDecisionError, ReceiptNotFoundError, UserNotFoundError, VerificationError } from "./errors.js";
+import { ConfigError, ConfirmationError, NeedsDecisionError, ReceiptNotFoundError, UserNotFoundError, VerificationError } from "./errors.js";
 import { orderTables } from "./graph.js";
 import { hashUserId, newReceiptId, signConfirm, signReceipt } from "./receipt.js";
 import { withRetries } from "./retry.js";
@@ -113,6 +113,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     const userId = String(id);
     const userRow = await loadUser(db, userId);
     const blocked: Plan["blocked"] = [];
+    const counts: Record<string, number> = {};
     const planTables = await Promise.all(
       [...before, ...owned].map(async (table): Promise<PlanItem> => {
         const rule = tables[table]!;
@@ -122,6 +123,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
         if (rule.action === "anonymize") item.cleared = Object.keys(rule.fields);
         if (value === null) return item;
         item.rows = await db.count(rule.link, value);
+        counts[table] = item.rows;
         if (item.rows === 0) return item;
         if (rule.action === "transferOrDelete") {
           const outcomes = [];
@@ -144,7 +146,7 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     planTables.push({ table: "user", action: "delete", rows: 1 });
     const now = Date.now();
     const expiresAt = blocked.length === 0 ? new Date(now + CONFIRM_MINUTES * 60_000).toISOString() : null;
-    const claims = { userHash: hashUserId(userId, config.receipts.salt), rules: rulesOf(config), createdAt: new Date(now).toISOString() };
+    const claims = { userHash: hashUserId(userId, config.receipts.salt), rules: rulesOf(config), createdAt: new Date(now).toISOString(), counts };
     const plan = {
       user: { id: userId, ...Object.fromEntries((user.show ?? []).map((c) => [c, userRow[c]])) },
       tables: planTables,
@@ -300,12 +302,24 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     return { ...payload, services: [...unchanged, ...fromJobs] };
   }
 
-  async function eraseDatabase(userId: string, receiptId: string, record: boolean, options: Pick<ReceiptPayload, "reason" | "previewedAt" | "skippedPreview">) {
+  async function eraseDatabase(
+    userId: string,
+    receiptId: string,
+    record: boolean,
+    options: Pick<ReceiptPayload, "reason" | "previewedAt" | "skippedPreview"> & { expected?: Record<string, number> },
+  ) {
     return db.transaction(
       async (tx) => {
         const store = storeOf(tx);
         await tx.lock?.(user.link, userId);
         const userRow = await loadUser(tx, userId);
+        if (options.expected) {
+          for (const table of [...before, ...owned]) {
+            const value = target(table, userId, userRow);
+            const rows = value === null ? 0 : await tx.count(tables[table]!.link, value);
+            if (rows !== (options.expected[table] ?? 0)) throw new ConfirmationError("changed");
+          }
+        }
         const results: ReceiptPayload["tables"] = [];
         const jobs: Job[] = [];
         if (user.clear?.length) await tx.update(user.link, userId, Object.fromEntries(user.clear.map((c) => [c, null])));
@@ -378,9 +392,15 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     const existing = await store.findReceiptByUser(userHash);
     if (existing) return JSON.parse(existing.receipt) as Receipt;
     const skippedPreview = options.confirm === "skip" ? true : undefined;
-    const previewedAt = skippedPreview ? undefined : checkConfirm(config, userId, options.confirm).createdAt;
+    if (options.strict && skippedPreview) throw new ConfirmationError("missing");
+    const claims = skippedPreview ? undefined : checkConfirm(config, userId, options.confirm);
 
-    const { payload, jobs } = await eraseDatabase(userId, newReceiptId(), true, { reason: options.reason, previewedAt, skippedPreview });
+    const { payload, jobs } = await eraseDatabase(userId, newReceiptId(), true, {
+      reason: options.reason,
+      previewedAt: claims?.createdAt,
+      skippedPreview,
+      expected: options.strict ? (claims?.counts ?? {}) : undefined,
+    });
     await runJobs(store, jobs);
     const receipt = signReceipt(
       finalPayload(

@@ -185,6 +185,7 @@ export interface Receipt extends ReceiptPayload {
 export interface EraseOptions {
   reason?: string;
   confirm: string | null | "skip";
+  strict?: boolean;
 }
 
 export interface ReceiptStatus {
