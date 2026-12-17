@@ -16,7 +16,7 @@ const keys = generateSigningKeys();
 describe("typos in names", () => {
   it("finds the closest name, ignoring case", () => {
     expect(closest("Sesions", ["sessions", "users"])).toBe("sessions");
-    expect(closest("AdminUserEntiy", ["AdminUserEntity", "Admin"])).toBe("AdminUserEntity");
+    expect(closest("AccountRecrod", ["AccountRecord", "Account"])).toBe("AccountRecord");
     expect(closest("zzz", ["sessions"])).toBeUndefined();
   });
 

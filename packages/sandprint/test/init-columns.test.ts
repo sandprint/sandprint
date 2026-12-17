@@ -20,14 +20,14 @@ const documents = pgTable("documents", {
 const grants = pgTable("grants", { id: text("id").primaryKey(), role: text("role"), revokedById: text("revoked_by_id"), grantedAt: timestamp("granted_at") });
 const auditLogs = pgTable("audit_logs", { id: text("id").primaryKey(), actorId: text("actor_id").notNull(), action: text("action") });
 const changeHistory = pgTable("change_history", { id: text("id").primaryKey(), changedById: text("changed_by_id") });
-const processingActivities = pgTable("processing_activities", {
+const learningActivities = pgTable("learning_activities", {
   id: text("id").primaryKey(),
   purpose: text("purpose"),
   createdById: text("created_by_id").references(() => staff.id),
 });
 const reports = pgTable("reports", { id: text("id").primaryKey(), sortBy: text("sort_by"), ownerId: text("owner_id").notNull() });
 
-const analysis = analyzeSchema([{ importPath: "./schema", module: { staff, documents, grants, auditLogs, changeHistory, processingActivities, reports } }], {
+const analysis = analyzeSchema([{ importPath: "./schema", module: { staff, documents, grants, auditLogs, changeHistory, learningActivities, reports } }], {
   usersTable: "staff",
 });
 const rule = (key: string) => analysis.tables.find((t) => t.key === key);
@@ -60,7 +60,7 @@ describe("init makes a rule for every column that can hold the user's id", () =>
   });
 
   it("does not treat a business table named like an activity as an audit trail", () => {
-    expect(rule("processingActivities")!.why).not.toMatch(/audit/);
+    expect(rule("learningActivities")!.why).not.toMatch(/audit/);
   });
 
   it("asks for a decision when a kept link cannot be cleared", () => {
@@ -88,7 +88,7 @@ const complete = {
   grants: { link: grants.revokedById, action: "keep", reason: "Access history" },
   auditLogs: { link: auditLogs.actorId, action: "delete" },
   changeHistory: { link: changeHistory.changedById, action: "keep", reason: "History" },
-  processingActivities: { link: processingActivities.createdById, action: "keep", reason: "Business record" },
+  learningActivities: { link: learningActivities.createdById, action: "keep", reason: "Business record" },
   reports: { link: reports.ownerId, action: "delete" },
 };
 
