@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import type { DataSource } from "typeorm";
 import { findSchemaPaths, importPath, loadModule, loadSchemas, toSources } from "./load.js";
@@ -90,6 +90,23 @@ async function analyzeDrizzleProject(options: ProjectOptions, outFile: string) {
   return { sources, paths, analysis: analyzeSchema(sources, { usersTable: options.users }) };
 }
 
+export function entityPatterns(options: unknown): string[] {
+  const entities = (options as { entities?: unknown } | undefined)?.entities;
+  const list = Array.isArray(entities) ? entities : entities && typeof entities === "object" ? Object.values(entities) : [];
+  return list.filter((e): e is string => typeof e === "string");
+}
+
+export function typeormScriptDataSource(cwd: string): string | undefined {
+  try {
+    const scripts = (JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")) as { scripts?: Record<string, string> }).scripts ?? {};
+    for (const script of Object.values(scripts)) {
+      const match = /\btypeorm(?:-ts-node-\w+)?\b.*?(?:-d|--dataSource)[\s=]+["']?([^\s"']+)/.exec(script);
+      if (match) return match[1];
+    }
+  } catch {}
+  return undefined;
+}
+
 async function analyzeTypeOrmProject(options: ProjectOptions) {
   const path = findDataSourcePath(options.cwd, options.dataSource);
   if (!path || !existsSync(path)) {
@@ -103,7 +120,20 @@ async function analyzeTypeOrmProject(options: ProjectOptions) {
     const typeorm = (await loadModule(options.cwd, "typeorm")) as unknown as { DataSource: new (o: unknown) => DataSource };
     dataSource = new typeorm.DataSource(picked.options);
   }
-  return { path, picked, analysis: analyzeTypeOrm(await loadMetadatas(dataSource), { usersTable: options.users }) };
+  const metadatas = await loadMetadatas(dataSource);
+  if (metadatas.length === 0) {
+    const patterns = entityPatterns(dataSource.options);
+    const fromScript = typeormScriptDataSource(options.cwd);
+    const lines = [`Sandprint: ${relative(options.cwd, path)} loads no entities.`];
+    if (patterns.length > 0) lines.push(`Its entities option looks for ${patterns.join(", ")}, relative to that file.`);
+    if (patterns.some((p) => /\.js["']?$|\{?js\}?$/.test(p) && !/ts/.test(p))) {
+      lines.push("Those patterns only match built .js files, so point Sandprint at the built data source, after running your build.");
+    }
+    if (fromScript && resolve(options.cwd, fromScript) !== path)
+      lines.push(`Your typeorm script in package.json uses ${fromScript}. Try --data-source ${fromScript}`);
+    throw new Error(lines.join(" "));
+  }
+  return { path, picked, analysis: analyzeTypeOrm(metadatas, { usersTable: options.users }), dataSource };
 }
 
 function analyzePrismaProject(options: ProjectOptions) {
@@ -149,7 +179,7 @@ async function initDrizzle(options: InitOptions, outFile: string): Promise<{ ana
 }
 
 async function initTypeOrm(options: InitOptions, outFile: string): Promise<{ analysis: Analysis; config: string }> {
-  const { path, picked, analysis } = await analyzeTypeOrmProject(options);
+  const { path, picked, analysis, dataSource } = await analyzeTypeOrmProject(options);
   const name = picked.name;
   if (!("dataSource" in picked)) {
     analysis.warnings.unshift(
@@ -159,8 +189,12 @@ async function initTypeOrm(options: InitOptions, outFile: string): Promise<{ ana
 
   const importFile = options.db ? resolve(options.cwd, options.db) : path;
   if (/(^|[\\/])(dist|build|out)[\\/]/.test(relative(options.cwd, importFile))) {
+    const patterns = entityPatterns(dataSource.options);
+    const builtOnly = patterns.length > 0 && patterns.every((p) => /\.js$|\{?js\}?$/.test(p) && !/ts/.test(p));
     analysis.warnings.unshift(
-      `the data source import points to built code (${relative(options.cwd, importFile)}). Change it to your source file, or pass --db ./src/.../data-source.ts`,
+      builtOnly
+        ? `the data source import points to built code (${relative(options.cwd, importFile)}). That is right for this project, because its entities option only matches built .js files. Run your build before any sandprint command`
+        : `the data source import points to built code (${relative(options.cwd, importFile)}). If your entities load from source files, change it to your source data source, or pass --db ./src/.../data-source.ts`,
     );
   }
   const config = renderConfig(analysis, {
@@ -224,7 +258,7 @@ export function summary(result: InitResult): string {
     `ORM: ${result.orm}`,
     `Users table: ${analysis.users.dbName}`,
     `Linked tables: ${analysis.tables.length}`,
-    `  delete ${count("delete")}, anonymize ${count("anonymize")}, keep ${count("keep")}, transferOrDelete ${count("transferOrDelete")}, decide ${count("decide")}`,
+    `  delete ${count("delete")}, anonymize ${count("anonymize")}, keep ${count("keep")}, unlink ${count("unlink")}, transferOrDelete ${count("transferOrDelete")}, decide ${count("decide")}`,
   ];
   const review = reviewItems(analysis);
   if (review.length > 0) lines.push("", "Review:", ...review.map((r) => `  - ${r}`));

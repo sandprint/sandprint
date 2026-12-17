@@ -1,5 +1,5 @@
 import { CONFIRM_MINUTES, checkConfirm, rulesOf } from "./confirm.js";
-import { ConfigError, NeedsDecisionError, ReceiptNotFoundError, UserNotFoundError, VerificationError } from "./errors.js";
+import { ConfigError, ConfirmationError, NeedsDecisionError, ReceiptNotFoundError, UserNotFoundError, VerificationError } from "./errors.js";
 import { orderTables } from "./graph.js";
 import { hashUserId, newReceiptId, signConfirm, signReceipt } from "./receipt.js";
 import { withRetries } from "./retry.js";
@@ -70,9 +70,49 @@ interface Job {
 
 export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
   if (!(globalThis as Record<symbol, unknown>)[CHECK_MODE]) validate(config);
-  const { db, tables, user } = config;
+  const { db, user } = config;
+  const columnName = (link: L, i: number) => {
+    const text = db.describe?.(link);
+    return text ? text.slice(text.lastIndexOf(".") + 1).split(" ")[0]! : String(i + 1);
+  };
+  const parts = new Map(
+    Object.entries(config.tables).map(([name, rule]) => [
+      name,
+      Array.isArray(rule.link) ? (rule.link as L[]).map((link, i) => ({ key: `${name}:${columnName(link, i)}`, link })) : [{ key: name, link: rule.link as L }],
+    ]),
+  );
+  const tables = Object.fromEntries(
+    Object.entries(config.tables).flatMap(([name, rule]) =>
+      parts.get(name)!.map(({ key, link }) => [
+        key,
+        {
+          ...rule,
+          link: rule.where && db.filter ? db.filter(link, rule.where) : link,
+          after: rule.after?.flatMap((other) => parts.get(other)?.map((p) => p.key) ?? [other]),
+        },
+      ]),
+    ),
+  ) as Record<string, TableRule<L> & { link: L }>;
   const services: Connector[] = config.services ?? [];
-  const order = orderTables(tables);
+  const placeOf = (name: string): { dbTable?: string; column?: string } => {
+    const link = name === "user" ? (user.link as L) : tables[name]?.link;
+    if (link === undefined) return {};
+    const text = db.describe?.(link)?.split(" where ")[0]?.split(" > ")[0];
+    return { dbTable: db.route?.(link).table, column: text ? text.slice(text.lastIndexOf(".") + 1) : undefined };
+  };
+  const routes = db.route ? Object.fromEntries(Object.entries(tables).map(([name, rule]) => [name, db.route!(rule.link)])) : {};
+  const changesLink = (rule: TableRule<L>) =>
+    rule.action === "delete" ||
+    rule.action === "transferOrDelete" ||
+    rule.action === "unlink" ||
+    (rule.from === undefined && (rule.action === "anonymize" || rule.action === "keep") && !rule.keepLink);
+  const implied: [string, string][] = [];
+  for (const [first, route] of Object.entries(routes)) {
+    for (const [then, other] of Object.entries(routes)) {
+      if (first !== then && route.through.includes(other.table) && changesLink(tables[then]!)) implied.push([first, then]);
+    }
+  }
+  const order = orderTables(tables, implied);
   const before = order.filter((t) => tables[t]!.from === undefined);
   const owned = order.filter((t) => tables[t]!.from !== undefined);
   const retries = config.retries ?? 3;
@@ -102,15 +142,18 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     const userId = String(id);
     const userRow = await loadUser(db, userId);
     const blocked: Plan["blocked"] = [];
+    const counts: Record<string, number> = {};
     const planTables = await Promise.all(
       [...before, ...owned].map(async (table): Promise<PlanItem> => {
         const rule = tables[table]!;
         const value = target(table, userId, userRow);
-        const item: PlanItem = { table, label: rule.label, action: rule.action, rows: 0 };
+        const item: PlanItem = { table, ...placeOf(table), label: rule.label, action: rule.action, rows: 0 };
         if (rule.action === "keep") Object.assign(item, { reason: rule.reason, cleared: rule.strip });
+        if (rule.action === "unlink" && rule.reason) item.reason = rule.reason;
         if (rule.action === "anonymize") item.cleared = Object.keys(rule.fields);
         if (value === null) return item;
         item.rows = await db.count(rule.link, value);
+        counts[table] = item.rows;
         if (item.rows === 0) return item;
         if (rule.action === "transferOrDelete") {
           const outcomes = [];
@@ -130,15 +173,23 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
       }),
     );
     blocked.sort((a, b) => planTables.findIndex((t) => t.table === a.table) - planTables.findIndex((t) => t.table === b.table));
-    planTables.push({ table: "user", action: "delete", rows: 1 });
+    planTables.push({ table: "user", ...placeOf("user"), action: "delete", rows: 1 });
+    const byTable = new Map<string, { rows: number; rules: number }>();
+    for (const item of planTables) {
+      if (!item.dbTable || item.table === "user") continue;
+      const total = byTable.get(item.dbTable) ?? { rows: 0, rules: 0 };
+      byTable.set(item.dbTable, { rows: total.rows + item.rows, rules: total.rules + 1 });
+    }
+    const totals = [...byTable].filter(([, t]) => t.rules > 1).map(([dbTable, t]) => ({ dbTable, ...t }));
     const now = Date.now();
     const expiresAt = blocked.length === 0 ? new Date(now + CONFIRM_MINUTES * 60_000).toISOString() : null;
-    const claims = { userHash: hashUserId(userId, config.receipts.salt), rules: rulesOf(config), createdAt: new Date(now).toISOString() };
+    const claims = { userHash: hashUserId(userId, config.receipts.salt), rules: rulesOf(config), createdAt: new Date(now).toISOString(), counts };
     const plan = {
       user: { id: userId, ...Object.fromEntries((user.show ?? []).map((c) => [c, userRow[c]])) },
       tables: planTables,
       services: services.map((s) => ({ name: s.name, id: s.identify(userRow) ?? null })),
       blocked,
+      totals,
       token: expiresAt && signConfirm({ ...claims, expiresAt }, config.receipts.privateKey),
       expiresAt,
     };
@@ -181,6 +232,10 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
             ? await tx.update(rule.link, value, Object.fromEntries(strip.map((f) => [f, null])), { unlink: unlink && !rule.keepLink })
             : await tx.count(rule.link, value);
         results.push({ table, action: "keep", rows, reason: rule.reason, stripped: strip.length > 0 ? strip : undefined });
+        break;
+      }
+      case "unlink": {
+        results.push({ table, action: "unlink", rows: await tx.update(rule.link, value, {}, { unlink: true }) });
         break;
       }
       case "transferOrDelete": {
@@ -289,69 +344,97 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     return { ...payload, services: [...unchanged, ...fromJobs] };
   }
 
-  async function eraseDatabase(userId: string, receiptId: string, record: boolean, options: Pick<ReceiptPayload, "reason" | "previewedAt" | "skippedPreview">) {
-    return db.transaction(async (tx) => {
-      const store = storeOf(tx);
-      const userRow = await loadUser(tx, userId);
-      const results: ReceiptPayload["tables"] = [];
-      const jobs: Job[] = [];
-      if (user.clear?.length) await tx.update(user.link, userId, Object.fromEntries(user.clear.map((c) => [c, null])));
-
-      for (const table of before) await applyRule(tx, table, userId, userId, results, jobs, receiptId);
-      results.push({ table: "user", action: "delete", rows: await tx.delete(user.link, userId) });
-      for (const table of owned) await applyRule(tx, table, target(table, userId, userRow), userId, results, jobs, receiptId);
-
-      const leftovers: { table: string; rows: number }[] = [];
-      for (const table of [...before, ...owned]) {
-        const rule = tables[table]!;
-        const value = target(table, userId, userRow);
-        const unlinked = rule.from === undefined && (rule.action === "anonymize" || rule.action === "keep") && !rule.keepLink;
-        if (value !== null && (rule.action === "delete" || rule.action === "transferOrDelete" || unlinked)) {
-          const rows = await tx.count(rule.link, value);
-          if (rows > 0) leftovers.push({ table, rows });
+  async function eraseDatabase(
+    userId: string,
+    receiptId: string,
+    record: boolean,
+    options: Pick<ReceiptPayload, "reason" | "previewedAt" | "skippedPreview"> & { expected?: Record<string, number>; scan?: { values?: string[] } },
+  ) {
+    return db.transaction(
+      async (tx) => {
+        const store = storeOf(tx);
+        await tx.lock?.(user.link, userId);
+        const userRow = await loadUser(tx, userId);
+        if (options.expected) {
+          for (const table of [...before, ...owned]) {
+            const value = target(table, userId, userRow);
+            const rows = value === null ? 0 : await tx.count(tables[table]!.link, value);
+            if (rows !== (options.expected[table] ?? 0)) throw new ConfirmationError("changed");
+          }
         }
-      }
-      const userLeft = await tx.count(user.link, userId);
-      if (userLeft > 0) leftovers.push({ table: "user", rows: userLeft });
-      if (leftovers.length > 0) throw new VerificationError(leftovers);
+        const results: ReceiptPayload["tables"] = [];
+        const jobs: Job[] = [];
+        if (user.clear?.length) await tx.update(user.link, userId, Object.fromEntries(user.clear.map((c) => [c, null])));
 
-      const notLinked: ReceiptPayload["services"] = [];
-      for (const connector of services) {
-        const id = connector.identify(userRow) ?? null;
-        if (!id) {
-          notLinked.push({ name: connector.name, state: "confirmed", note: "user not linked to this service" });
-          continue;
+        for (const table of before) await applyRule(tx, table, userId, userId, results, jobs, receiptId);
+        results.push({ table: "user", action: "delete", rows: await tx.delete(user.link, userId) });
+        for (const table of owned) await applyRule(tx, table, target(table, userId, userRow), userId, results, jobs, receiptId);
+
+        const leftovers: { table: string; rows: number }[] = [];
+        for (const table of [...before, ...owned]) {
+          const rule = tables[table]!;
+          const value = target(table, userId, userRow);
+          const unlinked = rule.action === "unlink" || (rule.from === undefined && (rule.action === "anonymize" || rule.action === "keep") && !rule.keepLink);
+          if (value !== null && (rule.action === "delete" || rule.action === "transferOrDelete" || unlinked)) {
+            const rows = await tx.count(rule.link, value);
+            if (rows > 0) leftovers.push({ table, rows });
+          }
         }
-        const stored = newJob(receiptId, connector.name, "service", String(id), null);
-        jobs.push({ stored, run: jobRunner(stored) });
-      }
+        const userLeft = await tx.count(user.link, userId);
+        if (userLeft > 0) leftovers.push({ table: "user", rows: userLeft });
+        if (leftovers.length > 0) throw new VerificationError(leftovers);
 
-      const userHash = hashUserId(userId, config.receipts.salt);
-      const payload: ReceiptPayload = {
-        id: receiptId,
-        userHash,
-        createdAt: new Date().toISOString(),
-        previewedAt: options.previewedAt,
-        skippedPreview: options.skippedPreview,
-        reason: options.reason,
-        tables: results,
-        services: [...notLinked, ...jobs.map((j) => ({ name: j.stored.target, state: "pending" as const }))],
-        verified: true,
-        version: VERSION,
-      };
+        let verification: ReceiptPayload["verification"] = { scope: "rules" };
+        if (options.scan) {
+          if (!tx.sql) throw new ConfigError("erase with scan needs an adapter that can run SQL on Postgres, MySQL or SQLite");
+          const found = await scanDatabase(tx.sql, scanValues(userId, userRow, options.scan.values).used);
+          const left = found.found.filter((hit) => !allowedLeftover(hit));
+          if (left.length > 0) throw new VerificationError(left.map((hit) => ({ table: `${hit.table}.${hit.column} (${hit.value})`, rows: hit.rows })));
+          verification = { scope: "database", tables: found.tables, columns: found.columns };
+        }
 
-      if (record) {
-        await store.insertReceipt({
+        const notLinked: ReceiptPayload["services"] = [];
+        for (const connector of services) {
+          const id = connector.identify(userRow) ?? null;
+          if (!id) {
+            notLinked.push({ name: connector.name, state: "confirmed", note: "user not linked to this service" });
+            continue;
+          }
+          const stored = newJob(receiptId, connector.name, "service", String(id), null);
+          jobs.push({ stored, run: jobRunner(stored) });
+        }
+
+        const userHash = hashUserId(userId, config.receipts.salt);
+        const payload: ReceiptPayload = {
           id: receiptId,
           userHash,
-          createdAt: payload.createdAt,
-          receipt: JSON.stringify(signReceipt(payload, config.receipts.privateKey)),
-        });
-        await store.insertJobs(jobs.map((j) => j.stored));
-        await store.markErased(userHash, payload.createdAt);
-      }
-      return { payload, jobs };
-    });
+          createdAt: new Date().toISOString(),
+          previewedAt: options.previewedAt,
+          skippedPreview: options.skippedPreview,
+          reason: options.reason,
+          tables: results.map((line) => ({ ...line, rule: line.table, ...placeOf(line.table) })),
+          services: [...notLinked, ...jobs.map((j) => ({ name: j.stored.target, state: "pending" as const }))],
+          verified: true,
+          verification,
+          version: VERSION,
+        };
+
+        await config.beforeCommit?.({ db: tx.raw, userId, receipt: payload, replay: !record });
+
+        if (record) {
+          await store.insertReceipt({
+            id: receiptId,
+            userHash,
+            createdAt: payload.createdAt,
+            receipt: JSON.stringify(signReceipt(payload, config.receipts.privateKey)),
+          });
+          await store.insertJobs(jobs.map((j) => j.stored));
+          await store.markErased(userHash, payload.createdAt);
+        }
+        return { payload, jobs };
+      },
+      config.isolation ? { isolation: config.isolation } : undefined,
+    );
   }
 
   async function erase(id: string | number, options: EraseOptions = { confirm: null }): Promise<Receipt> {
@@ -361,9 +444,16 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     const existing = await store.findReceiptByUser(userHash);
     if (existing) return JSON.parse(existing.receipt) as Receipt;
     const skippedPreview = options.confirm === "skip" ? true : undefined;
-    const previewedAt = skippedPreview ? undefined : checkConfirm(config, userId, options.confirm).createdAt;
+    if (options.strict && skippedPreview) throw new ConfirmationError("missing");
+    const claims = skippedPreview ? undefined : checkConfirm(config, userId, options.confirm);
 
-    const { payload, jobs } = await eraseDatabase(userId, newReceiptId(), true, { reason: options.reason, previewedAt, skippedPreview });
+    const { payload, jobs } = await eraseDatabase(userId, newReceiptId(), true, {
+      reason: options.reason,
+      previewedAt: claims?.createdAt,
+      skippedPreview,
+      expected: options.strict ? (claims?.counts ?? {}) : undefined,
+      scan: options.scan ? (options.scan === true ? {} : options.scan) : undefined,
+    });
     await runJobs(store, jobs);
     const receipt = signReceipt(
       finalPayload(
@@ -444,21 +534,37 @@ export function defineSandprint<L>(config: SandprintConfig<L>): Sandprint {
     return results;
   }
 
-  async function scan(id: string | number, options: { values?: string[] } = {}): Promise<ScanResult> {
-    if (!db.sql) throw new ConfigError("scan() needs an adapter that can run SQL on Postgres, MySQL or SQLite");
-    const userId = String(id);
+  function scanValues(userId: string, row: Row | null, extra: string[] = []) {
     const candidates: { label: string; value: string }[] = [{ label: "id", value: userId }];
-    const row = await loadUser(db, userId).catch((error: unknown) => {
-      if (error instanceof UserNotFoundError) return null;
-      throw error;
-    });
     for (const column of user.show ?? []) {
       const value = row?.[column];
       if (typeof value === "string" || typeof value === "number") candidates.push({ label: column, value: String(value) });
     }
-    for (const [i, value] of (options.values ?? []).entries()) candidates.push({ label: `value ${i + 1}`, value });
+    for (const [i, value] of extra.entries()) candidates.push({ label: `value ${i + 1}`, value });
     const used = candidates.filter((c) => c.value.trim().length >= MIN_SCAN_LENGTH);
-    const skipped = candidates.filter((c) => !used.includes(c)).map((c) => c.label);
+    return { used, skipped: candidates.filter((c) => !used.includes(c)).map((c) => c.label) };
+  }
+
+  const keptLinks = new Set(
+    Object.values(tables)
+      .filter((rule) => (rule.action === "keep" || rule.action === "anonymize") && rule.keepLink)
+      .map((rule) => db.route?.(rule.link).table)
+      .filter((name): name is string => Boolean(name)),
+  );
+  const allowedLeftover = (hit: { table: string; column: string }) => {
+    const ignore = config.check?.ignore ?? {};
+    const name = hit.table.includes(".") ? hit.table.slice(hit.table.lastIndexOf(".") + 1) : hit.table;
+    return [hit.table, name].some((t) => t in ignore || `${t}.${hit.column}` in ignore || keptLinks.has(t));
+  };
+
+  async function scan(id: string | number, options: { values?: string[] } = {}): Promise<ScanResult> {
+    if (!db.sql) throw new ConfigError("scan() needs an adapter that can run SQL on Postgres, MySQL or SQLite");
+    const userId = String(id);
+    const row = await loadUser(db, userId).catch((error: unknown) => {
+      if (error instanceof UserNotFoundError) return null;
+      throw error;
+    });
+    const { used, skipped } = scanValues(userId, row, options.values);
     const result = await scanDatabase(db.sql, used);
     return {
       createdAt: new Date().toISOString(),

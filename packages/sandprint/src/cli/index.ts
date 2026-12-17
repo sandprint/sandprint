@@ -1,14 +1,17 @@
-import { readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { closest } from "../core/closest.js";
 import { generateSigningKeys, verifyReceipt } from "../core/receipt.js";
 import { VERSION } from "../core/sandprint.js";
+import { summarize } from "../core/summary.js";
 import type { Receipt } from "../core/types.js";
 import { analysisJson, runInit, summary } from "../init/run.js";
 
 const HELP = `sandprint <command>
 
 Commands
-  keygen                          Create an Ed25519 key pair for signing receipts
+  keygen [--env]                  Create an Ed25519 key pair for signing receipts, and a salt. --env prints .env lines
   verify <receipt.json> --key <public.pem>
                                   Check a receipt's signature
   init                            Generate sandprint.config.ts from your Drizzle, Prisma or TypeORM schema
@@ -33,9 +36,13 @@ Commands
                                   Default: postgres
     --prisma                      Print Prisma models instead, to paste into schema.prisma
   preview <user id> [--json]      Show what erase would do to this user's data, and the token that confirms it
+    --all                         Also list rules that match no rows
   erase <user id>                 Erase a selected user's data. Shows the preview and asks you to type the user id
     --reason <text>               Saved in the receipt
     --confirm <token>             The token from "sandprint preview". Needed when there is no terminal to ask in
+    --strict                      Stop if rows were added or removed since the preview
+    --out <file>                  Save the receipt to this file and print a short summary
+    --scan                        Before committing, search every text and JSON column for what is left. Use --value to add values
   scan <user id> [--json]         Search every text and JSON column for the user's id and user.show values
     --value <text>                Also search for this value, like an old email (repeatable)
   status <receipt id>             Show a receipt and the state of its service jobs
@@ -56,28 +63,6 @@ Options
 const COMMANDS = ["keygen", "verify", "init", "check", "migrate", "preview", "erase", "scan", "status", "resume", "erased", "replay"];
 
 const USAGE: Record<string, string> = { preview: "<user id>", erase: "<user id>", scan: "<user id>", status: "<receipt id>" };
-
-function distance(a: string, b: string): number {
-  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    const current = [i];
-    for (let j = 1; j <= b.length; j++) {
-      current[j] = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
-    }
-    previous = current;
-  }
-  return previous[b.length]!;
-}
-
-function closest(input: string): string | undefined {
-  const word = input.toLowerCase();
-  let best: { name: string; score: number } | undefined;
-  for (const name of COMMANDS) {
-    const score = distance(word, name);
-    if (score <= Math.max(1, Math.floor(name.length / 3)) && (!best || score < best.score)) best = { name, score };
-  }
-  return best?.name;
-}
 
 async function main(): Promise<number> {
   const { positionals, values } = parseArgs({
@@ -100,6 +85,10 @@ async function main(): Promise<number> {
       reason: { type: "string" },
       confirm: { type: "string" },
       value: { type: "string", multiple: true },
+      strict: { type: "boolean" },
+      env: { type: "boolean" },
+      all: { type: "boolean" },
+      scan: { type: "boolean" },
       print: { type: "boolean" },
       json: { type: "boolean" },
       force: { type: "boolean" },
@@ -122,9 +111,19 @@ async function main(): Promise<number> {
   switch (command) {
     case "keygen": {
       const { privateKey, publicKey } = generateSigningKeys();
+      const salt = randomBytes(32).toString("base64url");
+      if (values.env) {
+        const line = (name: string, value: string) => `${name}="${value.trim().replace(/\n/g, "\\n")}"`;
+        console.log(line("SANDPRINT_PRIVATE_KEY", privateKey));
+        console.log(line("SANDPRINT_PUBLIC_KEY", publicKey));
+        console.log(line("SANDPRINT_SALT", salt));
+        return 0;
+      }
       console.log("Add the private key to your environment as SANDPRINT_PRIVATE_KEY. Keep the public key to verify receipts.\n");
       console.log(privateKey);
       console.log(publicKey);
+      console.log("Add this as SANDPRINT_SALT. Keep it the same forever: a new salt stops erased and replay from matching earlier erasures.\n");
+      console.log(salt);
       return 0;
     }
     case "verify": {
@@ -169,6 +168,8 @@ async function main(): Promise<number> {
         dataSource: values["data-source"],
         users: values.users,
       });
+      for (const warning of result.warnings ?? []) console.log(`warning: ${warning.message}`);
+      if ((result.warnings ?? []).length > 0) console.log("");
       if (result.issues.length === 0) {
         console.log("No issues. Every table linked to users and every personal data column has a rule.");
         return 0;
@@ -216,7 +217,7 @@ async function main(): Promise<number> {
             console.log(JSON.stringify(plan, null, 2));
             return 0;
           }
-          console.log(plan.summary);
+          console.log(values.all ? summarize(plan, { all: true }) : plan.summary);
           console.log(plan.token ? `\nToken, valid until ${plan.expiresAt}:\n${plan.token}` : "\nNo token: resolve the blocked rows first.");
           return 0;
         }
@@ -228,7 +229,7 @@ async function main(): Promise<number> {
               return 1;
             }
             const plan = await sandprint.preview(arg!);
-            console.log(plan.summary);
+            console.log(values.all ? summarize(plan, { all: true }) : plan.summary);
             if (!plan.token) {
               console.error("\nResolve the blocked rows first. Nothing was changed.");
               return 1;
@@ -243,7 +244,24 @@ async function main(): Promise<number> {
             }
             confirm = plan.token;
           }
-          console.log(JSON.stringify(await sandprint.erase(arg!, { reason: values.reason, confirm }), null, 2));
+          const receipt = await sandprint.erase(arg!, {
+            reason: values.reason,
+            confirm,
+            strict: values.strict,
+            scan: values.scan ? { values: values.value } : undefined,
+          });
+          if (!values.out) {
+            console.log(JSON.stringify(receipt, null, 2));
+            return 0;
+          }
+          writeFileSync(values.out, `${JSON.stringify(receipt, null, 2)}\n`);
+          const byTable = new Map<string, number>();
+          for (const line of receipt.tables) byTable.set(line.dbTable ?? line.table, (byTable.get(line.dbTable ?? line.table) ?? 0) + line.rows);
+          const changed = [...byTable].filter(([, rows]) => rows > 0);
+          const width = Math.max(5, ...changed.map(([name]) => name.length));
+          console.log(`Erased. Receipt ${receipt.id} saved to ${values.out}.\n`);
+          for (const [name, rows] of changed) console.log(`  ${name.padEnd(width)}  ${String(rows).padStart(6)} ${rows === 1 ? "row" : "rows"}`);
+          for (const service of receipt.services) console.log(`  ${service.name.padEnd(width)}  ${service.state}`);
           return 0;
         }
         if (command === "scan") {
@@ -291,7 +309,7 @@ async function main(): Promise<number> {
       }
     }
     default: {
-      const guess = closest(command);
+      const guess = closest(command, COMMANDS);
       console.error(`Unknown command "${command}".${guess ? ` Did you mean "${guess}"?` : ""} Run "npx sandprint --help" to see all commands.`);
       return 1;
     }

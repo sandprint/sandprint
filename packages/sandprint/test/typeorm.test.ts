@@ -171,7 +171,7 @@ describe("typeorm adapter", () => {
     const receipt = await sandprint.erase("u1", { confirm: token });
     const workspace = await ds.getRepository(Workspace).findOne({ where: { id: "w1" }, relations: { owner: true } });
     expect(workspace?.owner?.id).toBe("u2");
-    expect(receipt.tables).toContainEqual({ table: "workspaces", action: "transferred", rows: 1 });
+    expect(receipt.tables).toContainEqual(expect.objectContaining({ table: "workspaces", action: "transferred", rows: 1 }));
     expect(await sandprint.erase("u1", { confirm: token })).toEqual(receipt);
     expect((await sandprint.status(receipt.id)).done).toBe(true);
   });

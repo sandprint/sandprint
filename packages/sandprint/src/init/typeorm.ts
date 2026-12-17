@@ -46,6 +46,11 @@ export function typeormModel(metadatas: EntityMetadata[]): ModelTable[] {
         primary: c.isPrimary && main.tableType !== "junction",
         boolean: c.type === Boolean || c.type === "boolean" || c.type === "bool",
         notNull: !c.isNullable,
+        indexed:
+          c.isPrimary ||
+          main.indices.some((i) => i.columns[0] === c) ||
+          main.uniques.some((u) => u.columns[0] === c) ||
+          (c.relationMetadata?.isOneToOne ?? false),
       })),
       foreignKeys: [],
     };

@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pgTable, text } from "drizzle-orm/pg-core";
 import { afterAll, describe, expect, it } from "vitest";
-import { compare, formatIssues, runCheck } from "../src/check/index.js";
+import { compare, formatIssues, runCheck, warnings } from "../src/check/index.js";
 import type { SandprintConfig } from "../src/core/types.js";
 import { path } from "../src/drizzle/index.js";
 import { analyzeSchema, renderConfig } from "../src/init/index.js";
@@ -95,9 +95,15 @@ describe("check", () => {
 
 describe("init and check together", () => {
   it("lists personal data init keeps on purpose under check.ignore", () => {
-    const auditLogs = pgTable("audit_logs", { id: text("id").primaryKey(), userId: text("user_id").references(() => users.id), ipAddress: text("ip_address") });
+    const auditLogs = pgTable("audit_logs", {
+      id: text("id").primaryKey(),
+      userId: text("user_id").references(() => users.id),
+      ipAddress: text("ip_address").notNull(),
+      userAgent: text("user_agent"),
+    });
     const own = analyzeSchema([{ importPath: "./schema", module: { users, auditLogs } }]);
     const rendered = renderConfig(own, { schemaImports: ["./schema"], dbImport: "./db" });
+    expect(rendered).toContain('strip: ["userAgent"]');
     expect(rendered).toContain('  check: {\n    ignore: {\n      "audit_logs.ipAddress": "Kept on purpose: audit trail or history');
   });
 });
@@ -139,5 +145,44 @@ export const sandprint = defineSandprint({
       'sandprint.config.ts:9  comments.authorName looks like personal data and stays after erase. Add it to fields, or add "comments.authorName" to check.ignore with a reason',
     );
     expect(formatIssues(result, dir, true)).toMatch(/^::error file=sandprint\.config\.ts,line=9::comments\.authorName/);
+  });
+});
+
+describe("check and the salt", () => {
+  const base = (salt: string) =>
+    ({
+      db: {} as never,
+      user: { link: users.id },
+      tables: {},
+      receipts: { privateKey: "", salt },
+      check: { ignore: { leads: "x", sessions: "x", orders: "x", chats: "x", messages: "x" } },
+    }) as unknown as SandprintConfig<unknown>;
+  const saltIssues = (salt: string) => warnings(analysis, base(salt)).filter((i) => i.table === "receipts");
+
+  it("warns about a short or placeholder salt", () => {
+    expect(saltIssues("salt")[0]?.message).toContain("never change it");
+    expect(saltIssues("change-me-please-later")).toHaveLength(0);
+    expect(saltIssues("changeme")).toHaveLength(1);
+    expect(saltIssues("short")).toHaveLength(1);
+  });
+
+  it("accepts a long random salt, or none when the environment is not loaded", () => {
+    expect(saltIssues("Hc3k1v0QxYw9Lr2mN8pTq4uZ7aB5dE6fG")).toEqual([]);
+    expect(saltIssues("")).toEqual([]);
+  });
+});
+
+describe("check warnings about indexes", () => {
+  it("lists link columns with no index, without failing check", async () => {
+    const { index } = await import("drizzle-orm/pg-core");
+    const members = pgTable("members", { id: text("id").primaryKey() });
+    const notes = pgTable("notes", { id: text("id").primaryKey(), memberId: text("member_id").references(() => members.id), editedById: text("edited_by_id") });
+    const tags = pgTable("tags", { id: text("id").primaryKey(), memberId: text("member_id").references(() => members.id) }, (t) => [
+      index("tags_member").on(t.memberId),
+    ]);
+    const found = warnings(analyzeSchema([{ importPath: "./schema", module: { members, notes, tags } }]));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ table: "notes" });
+    expect(found[0]!.message).toContain("notes.memberId, notes.editedById have no index");
   });
 });

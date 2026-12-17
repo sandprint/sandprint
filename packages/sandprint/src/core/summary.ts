@@ -10,16 +10,22 @@ function details(t: PlanItem): string {
   return parts.length > 0 ? `  ${parts.join(". ")}` : "";
 }
 
-export function summarize(plan: Omit<Plan, "summary">): string {
-  const width = Math.max(5, ...plan.tables.map((t) => t.table.length), ...plan.services.map((s) => s.name.length));
+export function summarize(plan: Omit<Plan, "summary">, options: { all?: boolean } = {}): string {
+  const shown = options.all ? plan.tables : plan.tables.filter((t) => t.rows > 0 || t.table === "user");
+  const hidden = plan.tables.length - shown.length;
+  const width = Math.max(5, ...shown.map((t) => t.table.length), ...plan.services.map((s) => s.name.length));
   const lines = [
     `User: ${Object.entries(plan.user)
       .map(([k, v]) => `${k} ${String(v)}`)
       .join(", ")}`,
   ];
-  lines.push(...plan.tables.map((t) => `${t.table.padEnd(width)}  ${String(t.rows).padStart(6)} rows  ${t.action}${details(t)}`));
+  lines.push(...shown.map((t) => `${t.table.padEnd(width)}  ${String(t.rows).padStart(6)} rows  ${t.action}${details(t)}`));
+  if (hidden > 0) lines.push(`${hidden} other ${hidden === 1 ? "rule matches" : "rules match"} no rows`);
   for (const s of plan.services) {
     lines.push(`${s.name.padEnd(width)}  ${s.id ? "found".padStart(11) : "not linked".padStart(11)}  erase`);
+  }
+  for (const t of plan.totals ?? []) {
+    if (t.rows > 0) lines.push(`${t.dbTable}: up to ${t.rows} rows in ${t.rules} rules. Rules on one table can overlap, so erase can report fewer`);
   }
   for (const b of plan.blocked) lines.push(`Blocked: ${b.rows} ${b.table} ${b.rows === 1 ? "row needs" : "rows need"} a decision first`);
   return lines.join("\n");

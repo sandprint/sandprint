@@ -10,12 +10,13 @@ export function rulesOf<L>(config: SandprintConfig<L>): string {
     Object.entries(config.tables).map(([name, rule]) => [
       name,
       {
-        link: describe(rule.link),
+        link: Array.isArray(rule.link) ? (rule.link as L[]).map(describe) : describe(rule.link as L),
+        where: rule.where,
         action: rule.action,
         from: rule.from,
         after: rule.after,
         key: rule.action === "transferOrDelete" ? rule.key : undefined,
-        reason: rule.action === "keep" ? rule.reason : undefined,
+        reason: rule.action === "keep" || rule.action === "unlink" ? rule.reason : undefined,
         strip: rule.action === "keep" ? rule.strip : undefined,
         fields: rule.action === "anonymize" ? Object.keys(rule.fields) : undefined,
         keepLink: rule.action === "keep" || rule.action === "anonymize" ? rule.keepLink : undefined,

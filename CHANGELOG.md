@@ -9,10 +9,40 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 ### Added
 
 - `scan(userId, { values })` and `npx sandprint scan <user id>`: search every text, JSON and UUID column in the database for the user's id and `user.show` values, like the email, and list the table, column and row count of each match. Use it after erasing a test user to find copies your rules missed. It returns labels and counts, never the values. Works on Postgres, MySQL and SQLite with all three adapters.
+- Erase locks the user row first (`SELECT ... FOR UPDATE`) on Postgres and MySQL. App writes that lock the same user, like an insert with a foreign key to the user, wait until the erase is done. Before, they could land in the middle and fail the erase, or stay behind after it. Custom adapters can add `lock(link, userId)`.
+- `beforeCommit({ db, userId, receipt, replay })` in the config runs inside the erase transaction, after the check. The app can write its own audit record there, and if the hook throws, the whole erase rolls back.
+- `isolation: "serializable"` in the config runs the erase in a serializable transaction on Postgres and MySQL.
+- CI runs the lock tests against a real Postgres.
+- A test on a made-up hard schema: a users table that points at itself, several `*_by_id` columns, an audit table with `actor_id`, `entity_type` and `entity_id` and a JSON payload, and events linked by a `session_id` with no foreign key. It runs `init`, erases a user with `scan`, then checks that nothing of the user is left anywhere.
+- Preview shows a total per database table when several rules touch it (`totals`, and a line like `tickets: up to 3 rows in 3 rules`), since rules on one table can overlap and erase may report fewer. Previews and receipt lines also name the database table and column (`dbTable`, `column`), and receipt lines name the `rule`. `table` stays as before.
+- The preview text hides rules that match no rows, with one line counting them. `preview --all` lists them. The JSON and the signed receipt still have every rule.
+- `erase --out <file>` saves the receipt to a file and prints a short summary per table instead.
+- Typos in names get a hint. Prisma model and field names are checked when the config is defined. TypeORM entity and column names are checked at first use. `check` suggests the closest table or column. Each error says `Did you mean "..."?`.
+- One rule can list several columns: `link: [tickets.openedById, tickets.closedById]`. Each column runs as its own step, shown in previews and receipts as `tickets:opened_by_id`, and `after` on other rules waits for all of them. `check` counts the rule for each column.
+- `action: "unlink"` keeps the rows and clears only the link to the user. It says what it does, unlike `keep` without `keepLink`, which does the same. A reason is optional. `init` now writes `unlink` for the extra user columns.
+- `keygen` also prints a random salt, and `keygen --env` prints `SANDPRINT_PRIVATE_KEY`, `SANDPRINT_PUBLIC_KEY` and `SANDPRINT_SALT` lines for a `.env` file.
+- `check` warns about link columns with no index, since each erase then reads the whole table while holding locks. Warnings are printed but do not fail `check`. Drizzle, Prisma and TypeORM indexes are read from the schema.
+- `check` warns when `receipts.salt` is short or looks like a placeholder, and says to never change it, since a new salt stops `erased` and `replay` from matching earlier erasures. Like the index warning, it does not fail `check`, so CI can run with a dummy salt.
+- Receipts say what was checked: `verification: { scope: "rules" }`. With `erase(id, { confirm, scan: true })` or `erase --scan`, erase also searches every text, JSON and UUID column inside the transaction, before the commit. It rolls back and names the table and column if the user's id or `user.show` values are left anywhere, except where `check.ignore` or a `keepLink` rule allows it. The receipt then says `scope: "database"`, and the scope is signed.
+- `where` on a rule, for example `where: { entityType: "user" }`, limits it to rows with those column values. Use it for columns that hold different kinds of ids depending on another column, so user 42 and organization 42 are not mixed up. `null` matches empty values. It applies to the rule's own table, works with Drizzle, Prisma and TypeORM, and is part of the token. Custom adapters can add `filter(link, where)`.
+- `erase(id, { confirm, strict: true })` and `erase --strict` stop with `ConfirmationError` code `"changed"` when rows were added or removed since the preview. The token now holds the row count of each rule.
 
 ### Changed
 
 - README, docs and SECURITY.md name the maintainer and a contact email, and say what Sandprint does not cover: copies in JSON or free text, columns with no link, logs and backups.
+- `init` makes a rule for every column that can hold the user's id, not one per table. A table with `created_by_id`, `updated_by_id` and `deleted_by_id` gets three rules, named like `documents.updatedById`, and the users table gets rules for its own columns like `invited_by_id`. Columns named like `*_by_id`, `*_by` with a past-tense verb, or `actor_id` count, with or without a foreign key.
+- `init` no longer keeps the link to the user in audit tables. They keep the rows and clear the user reference. When that column cannot be empty, the rule says `decide`. Only names like `audit`, `log`, `trail` and `history` count as audit tables now, so tables like `learning_activities` or `events` are treated as normal data.
+- `init` marks a kept rule `decide` when its link column cannot be empty, since clearing it would fail.
+- `init` finds column pairs like `entity_type` and `entity_id`, where the id can belong to different kinds of rows. It writes a `decide` rule with a `where` to fill in.
+- `init` follows a column named after a table that is already linked to the user, like `session_id`, even with no foreign key, and suggests a `path()` rule. The rule says the link was guessed. Prisma schemas are skipped here, since Prisma paths need a relation.
+- `init` with TypeORM: when the data source loads no entities, the error shows the entity patterns it tried, says when they only match built `.js` files, and points to the data source in your `typeorm` script. When the built data source is the right one, the warning says so instead of telling you to change it.
+- The config and schema loader reads `paths` from your tsconfig, so `sandprint.config.ts` can import through aliases like `@modules/...`.
+- `check` compares rules column by column, using the same analysis as `init`. A table with a rule for `created_by_id` but not `updated_by_id` now fails and names the missing column. `check.ignore` accepts `"table.column"` for one column. Configs that passed before can now report missing columns.
+
+### Fixed
+
+- A rule with a `path()` through a table now runs before the rule that deletes or unlinks rows in that table, without `after`. Before, the path rule could run second and find nothing. An explicit `after` still wins. Custom adapters can add `route(link)` to take part.
+- TypeORM: soft-deleted rows (entities with `@DeleteDateColumn`) are now counted, read and checked. Before, preview and receipts counted only active rows, and `transferOrDelete` and storage rules left soft-deleted rows and their files behind. A user who is soft-deleted can now be erased too.
 
 ## [0.0.12] - 2026-12-17
 

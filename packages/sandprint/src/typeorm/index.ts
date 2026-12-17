@@ -1,7 +1,8 @@
 import type { DataSource, EntityManager, EntityMetadata, EntityTarget, ObjectLiteral } from "typeorm";
 import type { ColumnMetadata } from "typeorm/metadata/ColumnMetadata.js";
+import { didYouMean } from "../core/closest.js";
 import { numbered, type RunSql, sqlStore } from "../core/store.js";
-import type { DbAdapter, DbTx, Row } from "../core/types.js";
+import type { DbAdapter, DbTx, Row, WhereValue } from "../core/types.js";
 
 export interface TypeOrmLink {
   entity: EntityTarget<ObjectLiteral>;
@@ -16,7 +17,19 @@ export interface TypeOrmKeyed {
   readonly sandprintKeyed: { base: TypeOrmRuleLink; properties: string[]; rows: unknown[][] };
 }
 
-export type TypeOrmRuleLink = TypeOrmLink | TypeOrmPath | TypeOrmKeyed;
+export interface TypeOrmFiltered {
+  readonly sandprintFiltered: { base: TypeOrmLink | TypeOrmPath; where: Record<string, WhereValue> };
+}
+
+export type TypeOrmRuleLink = TypeOrmLink | TypeOrmPath | TypeOrmKeyed | TypeOrmFiltered;
+
+function isFiltered(l: TypeOrmRuleLink): l is TypeOrmFiltered {
+  return Boolean((l as TypeOrmFiltered).sandprintFiltered);
+}
+
+function unfiltered(l: TypeOrmRuleLink): TypeOrmRuleLink {
+  return isFiltered(l) ? l.sandprintFiltered.base : l;
+}
 
 export function link(entity: EntityTarget<ObjectLiteral>, column: string): TypeOrmLink {
   return { entity, column };
@@ -35,6 +48,7 @@ function entityName(entity: EntityTarget<ObjectLiteral>): string {
 
 function describeLink(l: TypeOrmRuleLink): string {
   if ("sandprintKeyed" in l) return describeLink(l.sandprintKeyed.base);
+  if ("sandprintFiltered" in l) return `${describeLink(l.sandprintFiltered.base)} where ${JSON.stringify(l.sandprintFiltered.where)}`;
   const steps = "sandprintPath" in l ? l.sandprintPath : [l];
   return steps.map((s) => `${entityName(s.entity)}.${s.column}`).join(" > ");
 }
@@ -48,9 +62,22 @@ function isKeyed(l: TypeOrmRuleLink): l is TypeOrmKeyed {
 }
 
 function resolve(manager: EntityManager, l: TypeOrmLink): { meta: EntityMetadata; column: ColumnMetadata } {
+  if (!manager.connection.hasMetadata(l.entity)) {
+    const name = entityName(l.entity);
+    const known = manager.connection.entityMetadatas.flatMap((m) => [m.name, m.tableName]);
+    throw new Error(`Sandprint: entity "${name}" is not in this data source.${didYouMean(name, known)}`);
+  }
   const meta = manager.connection.getMetadata(l.entity);
   const columns = meta.findColumnsWithPropertyPath(l.column);
   const column = columns[0];
+  if (columns.length === 0) {
+    throw new Error(
+      `Sandprint: "${meta.name}" has no column "${l.column}".${didYouMean(
+        l.column,
+        meta.columns.map((c) => c.propertyPath),
+      )}`,
+    );
+  }
   if (!column || columns.length > 1) {
     throw new Error(`Sandprint: "${meta.name}.${l.column}" must be one column or a many-to-one relation with one join column`);
   }
@@ -79,15 +106,31 @@ function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
 
   function first(l: TypeOrmRuleLink): TypeOrmLink {
     if (isKeyed(l)) return first(l.sandprintKeyed.base);
+    if (isFiltered(l)) return first(l.sandprintFiltered.base);
     return isPath(l) ? l.sandprintPath[0]! : l;
   }
 
   function direct(l: TypeOrmRuleLink): TypeOrmLink | null {
-    const base = isKeyed(l) ? l.sandprintKeyed.base : l;
-    return isPath(base) || isKeyed(base) ? null : base;
+    const base = unfiltered(isKeyed(l) ? l.sandprintKeyed.base : l);
+    return isPath(base) || isKeyed(base) || isFiltered(base) ? null : base;
   }
 
   function condition(l: TypeOrmRuleLink, prefix: string, userId: string): { where: string; params: Row } {
+    if (isFiltered(l)) {
+      const { base, where } = l.sandprintFiltered;
+      const inner = condition(base, prefix, userId);
+      const { meta } = resolve(manager, first(base));
+      const params: Row = { ...inner.params };
+      const parts = Object.entries(where).map(([property, value], i) => {
+        const column = meta.findColumnWithPropertyPath(property);
+        if (!column) throw new Error(`Sandprint: where uses "${property}", which is not a column of "${meta.name}"`);
+        const name = `${prefix}${quote(column.databaseName)}`;
+        if (value === null) return `${name} IS NULL`;
+        params[`sandprintWhere${i}`] = value;
+        return `${name} = :sandprintWhere${i}`;
+      });
+      return { where: `(${inner.where}) AND ${parts.join(" AND ")}`, params };
+    }
     if (isKeyed(l)) {
       const { meta } = resolve(manager, first(l));
       const params: Row = {};
@@ -130,17 +173,35 @@ function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
   async function count(l: TypeOrmRuleLink, userId: string): Promise<number> {
     const { meta } = resolve(manager, first(l));
     const { where, params } = condition(l, `${quote("t")}.`, userId);
-    return manager.createQueryBuilder(meta.target, "t").where(where, params).getCount();
+    return manager.createQueryBuilder(meta.target, "t").withDeleted().where(where, params).getCount();
   }
 
   return {
     raw: manager,
     store: sqlStore(runner(manager)),
+    get sql() {
+      const type = manager.connection.options.type as string;
+      const dialect: "postgres" | "mysql" | "sqlite" | undefined = ["postgres", "cockroachdb", "aurora-postgres"].includes(type)
+        ? "postgres"
+        : ["mysql", "mariadb", "aurora-mysql"].includes(type)
+          ? "mysql"
+          : ["sqlite", "better-sqlite3", "sqljs", "capacitor", "cordova", "expo", "nativescript", "react-native"].includes(type)
+            ? "sqlite"
+            : undefined;
+      return dialect ? { dialect, run: runner(manager) } : undefined;
+    },
     count,
+    async lock(l, userId) {
+      const type = manager.connection.options.type as string;
+      if (!["postgres", "cockroachdb", "aurora-postgres", "mysql", "mariadb", "aurora-mysql"].includes(type)) return;
+      const { meta } = resolve(manager, first(l));
+      const { where, params } = condition(l, `${quote("t")}.`, userId);
+      await manager.createQueryBuilder(meta.target, "t").withDeleted().select("1", "locked").where(where, params).setLock("pessimistic_write").getRawMany();
+    },
     async select(l, userId) {
       const { meta } = resolve(manager, first(l));
       const { where, params } = condition(l, `${quote("t")}.`, userId);
-      const rows = await manager.createQueryBuilder(meta.target, "t").where(where, params).loadAllRelationIds().getMany();
+      const rows = await manager.createQueryBuilder(meta.target, "t").withDeleted().where(where, params).loadAllRelationIds().getMany();
       return rows.map((r) => ({ ...r }) as Row);
     },
     async update(l, userId, values, options) {
@@ -181,6 +242,7 @@ function makeTx(manager: EntityManager): DbTx<TypeOrmRuleLink> {
       const { meta, column: meta2 } = resolve(manager, column);
       const rows = (await manager
         .createQueryBuilder(meta.target, "t")
+        .withDeleted()
         .select(`${quote("t")}.${quote(meta2.databaseName)}`, "value")
         .getRawMany()) as { value: unknown }[];
       return rows.map((r) => r.value);
@@ -192,18 +254,22 @@ export function typeormAdapter(dataSource: DataSource): DbAdapter<TypeOrmRuleLin
   return {
     ...makeTx(dataSource.manager),
     describe: describeLink,
-    get sql() {
-      const type = dataSource.options.type as string;
-      const dialect: "postgres" | "mysql" | "sqlite" | undefined = ["postgres", "cockroachdb", "aurora-postgres"].includes(type)
-        ? "postgres"
-        : ["mysql", "mariadb", "aurora-mysql"].includes(type)
-          ? "mysql"
-          : ["sqlite", "better-sqlite3", "sqljs", "capacitor", "cordova", "expo", "nativescript", "react-native"].includes(type)
-            ? "sqlite"
-            : undefined;
-      return dialect ? { dialect, run: runner(dataSource.manager) } : undefined;
+    filter(l, where) {
+      if (isKeyed(l) || isFiltered(l)) throw new Error("Sandprint: where can only be used on a link() or path()");
+      return { sandprintFiltered: { base: l, where } };
     },
-    transaction: (fn) => dataSource.transaction((manager) => fn(makeTx(manager))),
+    route(l) {
+      const base = unfiltered(isKeyed(l) ? l.sandprintKeyed.base : l);
+      const steps = (isPath(base) ? base.sandprintPath : [base]) as TypeOrmLink[];
+      const name = (s: TypeOrmLink) => (dataSource.hasMetadata(s.entity) ? dataSource.getMetadata(s.entity).tableName : entityName(s.entity));
+      return { table: name(steps[0]!), through: steps.slice(1).map(name) };
+    },
+    transaction: (fn, options) => {
+      const sqlite = ["sqlite", "better-sqlite3", "sqljs", "capacitor", "cordova", "expo", "nativescript", "react-native"].includes(dataSource.options.type);
+      return options?.isolation && !sqlite
+        ? dataSource.transaction("SERIALIZABLE", (manager) => fn(makeTx(manager)))
+        : dataSource.transaction((manager) => fn(makeTx(manager)));
+    },
     async connect() {
       if (!dataSource.isInitialized) await dataSource.initialize();
     },

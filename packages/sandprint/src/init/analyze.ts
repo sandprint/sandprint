@@ -28,6 +28,23 @@ function referencesOf(table: Table): Reference[] {
   return config.foreignKeys.map((fk) => ({ ...(fk.reference() as Reference), onDelete: fk.onDelete as OnDelete | undefined }));
 }
 
+function indexedColumns(table: Table): Set<string> {
+  const config = configOf(table) as {
+    indexes?: { config?: { columns?: unknown[] } }[];
+    uniqueConstraints?: { columns?: { name: string }[] }[];
+    primaryKeys?: { columns?: { name: string }[] }[];
+  } | null;
+  const first = (columns: unknown[] | undefined) => {
+    const column = columns?.[0] as { name?: unknown } | undefined;
+    return typeof column?.name === "string" ? [column.name] : [];
+  };
+  return new Set([
+    ...(config?.indexes ?? []).flatMap((i) => first(i.config?.columns)),
+    ...(config?.uniqueConstraints ?? []).flatMap((u) => first(u.columns)),
+    ...(config?.primaryKeys ?? []).flatMap((p) => first(p.columns)),
+  ]);
+}
+
 function tablePrimaryKey(table: Table): Set<string> {
   return new Set((configOf(table)?.primaryKeys[0]?.columns ?? []).map((c) => c.name));
 }
@@ -42,6 +59,7 @@ export function drizzleModel(sources: SchemaSource[]): ModelTable[] {
       seen.add(value);
       const columns = getTableColumns(value);
       const composite = tablePrimaryKey(value);
+      const indexed = indexedColumns(value);
       found.push({
         table: value,
         columns,
@@ -55,6 +73,7 @@ export function drizzleModel(sources: SchemaSource[]): ModelTable[] {
             primary: c.primary || composite.has(c.name),
             boolean: c.dataType === "boolean",
             notNull: c.notNull,
+            indexed: c.primary || c.isUnique || indexed.has(c.name),
           })),
           foreignKeys: [],
         },

@@ -99,9 +99,9 @@ describe("erase with saved receipts", () => {
     expect(storage).toEqual([["avatars/abebe.png"]]);
     expect(receipt.tables).toEqual(
       expect.arrayContaining([
-        { table: "workspaces", action: "transferred", rows: 1 },
-        { table: "workspaces", action: "delete", rows: 2 },
-        { table: "avatars", action: "delete", rows: 1 },
+        expect.objectContaining({ table: "workspaces", action: "transferred", rows: 1 }),
+        expect.objectContaining({ table: "workspaces", action: "delete", rows: 2 }),
+        expect.objectContaining({ table: "avatars", action: "delete", rows: 1 }),
       ]),
     );
     expect(receipt.services).toEqual(
@@ -307,7 +307,7 @@ describe("confirm before erase", () => {
       },
     });
     const plan = await counted.preview("u3");
-    expect(plan.tables.find((t) => t.table === "workspaces")).toEqual({ table: "workspaces", action: "transferOrDelete", rows: 0 });
+    expect(plan.tables.find((t) => t.table === "workspaces")).toMatchObject({ table: "workspaces", action: "transferOrDelete", rows: 0 });
     expect(calls).toBe(0);
     expect(plan.token).not.toBeNull();
   });
@@ -328,7 +328,7 @@ describe("confirm before erase", () => {
     await client.exec("insert into sessions values ('s3', 'u1')");
 
     const receipt = await sandprint.erase("u1", { confirm: plan.token });
-    expect(receipt.tables).toContainEqual({ table: "sessions", action: "delete", rows: 2 });
+    expect(receipt.tables).toContainEqual(expect.objectContaining({ table: "sessions", action: "delete", rows: 2 }));
     expect((await client.query("select count(*)::int as n from sessions where user_id = 'u1'")).rows[0]).toEqual({ n: 0 });
     expect(Date.parse(plan.expiresAt!) - Date.parse(receipt.previewedAt!)).toBe(15 * 60_000);
     expect(verifyReceipt(receipt, keys.publicKey)).toBe(true);

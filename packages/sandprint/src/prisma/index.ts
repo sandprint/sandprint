@@ -1,3 +1,4 @@
+import { didYouMean } from "../core/closest.js";
 import { numbered, type RunSql, sqlStore } from "../core/store.js";
 import type { DbAdapter, DbTx, Row } from "../core/types.js";
 
@@ -5,6 +6,7 @@ export interface PrismaLink {
   model: string;
   field: string;
   match?: Row;
+  filter?: Row;
 }
 
 type Delegate = {
@@ -15,14 +17,22 @@ type Delegate = {
 };
 
 export interface PrismaLike {
-  $transaction<T>(fn: (tx: unknown) => Promise<T>, options?: { maxWait?: number; timeout?: number }): Promise<T>;
+  $transaction<T>(fn: (tx: unknown) => Promise<T>, options?: { maxWait?: number; timeout?: number; isolationLevel?: "Serializable" }): Promise<T>;
 }
 
 export function link(model: string, field: string): PrismaLink {
   return { model, field };
 }
 
-type DataModel = { models: Record<string, { fields: { name: string; kind: string; type: string; relationName?: string }[] }> };
+type DataModel = {
+  models: Record<
+    string,
+    {
+      dbName?: string | null;
+      fields: { name: string; kind: string; type: string; relationName?: string; dbName?: string | null; nativeType?: [string, unknown[]] | null }[];
+    }
+  >;
+};
 
 function fieldType(model: DataModel | undefined, start: string, path: string): string | undefined {
   let current = start;
@@ -65,18 +75,35 @@ function makeTx(client: unknown, dataModel: DataModel | undefined, provider: str
     return userId;
   };
 
-  const where = (l: PrismaLink, userId: string): Row =>
-    l.match ??
-    (l.field
-      .split(".")
-      .reverse()
-      .reduce<unknown>((inner, key) => ({ [key]: inner }), value(l, userId)) as Row);
+  const where = (l: PrismaLink, userId: string): Row => ({
+    ...(l.match ??
+      (l.field
+        .split(".")
+        .reverse()
+        .reduce<unknown>((inner, key) => ({ [key]: inner }), value(l, userId)) as Row)),
+    ...l.filter,
+  });
 
   const direct = (l: PrismaLink) => !l.field.includes(".");
 
+  async function lock(l: PrismaLink, userId: string): Promise<void> {
+    const postgres = provider === "postgresql" || provider === "postgres" || provider === "cockroachdb";
+    if ((!postgres && provider !== "mysql") || !direct(l)) return;
+    const model = dataModel?.models[l.model];
+    const field = model?.fields.find((f) => f.name === l.field);
+    if (!model || !field) return;
+    const q = (name: string) => (postgres ? `"${name.replace(/"/g, '""')}"` : `\`${name.replace(/`/g, "``")}\``);
+    const cast = postgres && field.nativeType?.[0] === "Uuid" ? "::uuid" : "";
+    await runner(client, provider)(`select 1 from ${q(model.dbName ?? l.model)} where ${q(field.dbName ?? field.name)} = ?${cast} for update`, [
+      value(l, userId),
+    ]);
+  }
+
   return {
+    lock,
     raw: client,
     store: sqlStore(runner(client, provider)),
+    sql: prismaDialect(provider) ? { dialect: prismaDialect(provider)!, run: runner(client, provider) } : undefined,
     count: (l, userId) => delegate(l.model).count({ where: where(l, userId) }),
     select: (l, userId) => delegate(l.model).findMany({ where: where(l, userId) }),
     async update(l, userId, values, options) {
@@ -122,9 +149,44 @@ export function prismaAdapter(client: PrismaLike): DbAdapter<PrismaLink> {
   const provider = internals._activeProvider;
   return {
     ...makeTx(client, dataModel, provider),
-    describe: (l) => `${l.model}.${l.field}`,
-    sql: prismaDialect(provider) ? { dialect: prismaDialect(provider)!, run: runner(client, provider) } : undefined,
-    transaction: (fn) => client.$transaction((tx) => fn(makeTx(tx, dataModel, provider)), { maxWait: 10_000, timeout: 120_000 }),
+    describe: (l) => `${l.model}.${l.field}${l.filter ? ` where ${JSON.stringify(l.filter)}` : ""}`,
+    checkLink(l) {
+      if (!dataModel) return undefined;
+      const model = dataModel.models[l.model];
+      if (!model) return `Prisma model "${l.model}" not found.${didYouMean(l.model, Object.keys(dataModel.models))}`;
+      const first = l.field.split(".")[0]!;
+      if (!model.fields.some((f) => f.name === first))
+        return `"${l.model}" has no field "${first}".${didYouMean(
+          first,
+          model.fields.map((f) => f.name),
+        )}`;
+      return undefined;
+    },
+    filter(l, where) {
+      if (l.match || l.filter) throw new Error("Sandprint: where can only be used on a link()");
+      const fields = dataModel?.models[l.model]?.fields;
+      for (const key of Object.keys(where)) {
+        if (fields && !fields.some((f) => f.name === key)) throw new Error(`Sandprint: where uses "${key}", which is not a field of "${l.model}"`);
+      }
+      return { ...l, filter: where };
+    },
+    route(l) {
+      const through: string[] = [];
+      let current = l.model;
+      for (const name of l.field.split(".").slice(0, -1)) {
+        const next = dataModel?.models[current]?.fields.find((f) => f.name === name && f.kind === "object")?.type;
+        if (!next) break;
+        through.push(next);
+        current = next;
+      }
+      return { table: l.model, through };
+    },
+    transaction: (fn, options) =>
+      client.$transaction((tx) => fn(makeTx(tx, dataModel, provider)), {
+        maxWait: 10_000,
+        timeout: 120_000,
+        ...(options?.isolation ? { isolationLevel: "Serializable" } : {}),
+      }),
     close: async () => {
       await (client as { $disconnect?: () => Promise<void> }).$disconnect?.();
     },

@@ -1,9 +1,9 @@
-import { and, type Column, count, eq, getTableColumns, getTableName, inArray, is, or, type SQL, sql, Table } from "drizzle-orm";
+import { and, type Column, count, eq, getTableColumns, getTableName, inArray, is, isNull, or, type SQL, sql, Table } from "drizzle-orm";
 import { MySqlDialect, MySqlTable, getTableConfig as mysqlConfig } from "drizzle-orm/mysql-core";
 import { PgDialect, PgTable, getTableConfig as pgConfig } from "drizzle-orm/pg-core";
 import { SQLiteTable, getTableConfig as sqliteConfig } from "drizzle-orm/sqlite-core";
 import { type Dialect, type RunSql, sqlStore } from "../core/store.js";
-import type { DbAdapter, DbTx, Row } from "../core/types.js";
+import type { DbAdapter, DbTx, Row, WhereValue } from "../core/types.js";
 
 type Query = PromiseLike<unknown> & {
   from(table: Table): Query;
@@ -15,7 +15,7 @@ interface DrizzleDb {
   select(fields?: Record<string, unknown>): Query;
   update(table: Table): Query;
   delete(table: Table): Query;
-  transaction<T>(fn: (tx: DrizzleDb) => Promise<T>): Promise<T>;
+  transaction<T>(fn: (tx: DrizzleDb) => Promise<T>, config?: { isolationLevel?: string }): Promise<T>;
 }
 
 export interface DrizzleLike {
@@ -33,7 +33,19 @@ export interface DrizzleKeyed {
   readonly sandprintKeyed: { base: DrizzleLink; table: Table; columns: Column[]; rows: unknown[][] };
 }
 
-export type DrizzleLink = Column | DrizzlePath | DrizzleKeyed;
+export interface DrizzleFiltered {
+  readonly sandprintFiltered: { base: Column | DrizzlePath; where: Record<string, WhereValue> };
+}
+
+export type DrizzleLink = Column | DrizzlePath | DrizzleKeyed | DrizzleFiltered;
+
+function isFiltered(link: DrizzleLink): link is DrizzleFiltered {
+  return Boolean((link as DrizzleFiltered).sandprintFiltered);
+}
+
+function unfiltered(link: DrizzleLink): DrizzleLink {
+  return isFiltered(link) ? link.sandprintFiltered.base : link;
+}
 
 export function path(...steps: Column[]): DrizzlePath {
   if (steps.length < 2) throw new Error("Sandprint: path() needs at least two columns, for example path(messages.chatId, chats.userId)");
@@ -46,6 +58,7 @@ function isPath(link: DrizzleLink): link is DrizzlePath {
 
 function describeLink(link: DrizzleLink): string {
   if (isKeyed(link)) return describeLink(link.sandprintKeyed.base);
+  if (isFiltered(link)) return `${describeLink(link.sandprintFiltered.base)} where ${JSON.stringify(link.sandprintFiltered.where)}`;
   const columns = isPath(link) ? link.sandprintPath : [link];
   return columns.map((c) => `${getTableName(tableOfColumn(c))}.${c.name}`).join(" > ");
 }
@@ -64,6 +77,7 @@ function tableOfColumn(column: Column): Table {
 
 function tableOf(link: DrizzleLink): Table {
   if (isKeyed(link)) return link.sandprintKeyed.table;
+  if (isFiltered(link)) return tableOf(link.sandprintFiltered.base);
   return tableOfColumn(isPath(link) ? link.sandprintPath[0]! : link);
 }
 
@@ -141,6 +155,17 @@ function makeTx(db: DrizzleDb): DbTx<DrizzleLink> {
   const dialect = dialectOf(db);
 
   function condition(link: DrizzleLink, userId: string): SQL {
+    if (isFiltered(link)) {
+      const { base, where } = link.sandprintFiltered;
+      const table = tableOf(base);
+      const columns = getTableColumns(table);
+      const parts = Object.entries(where).map(([key, value]) => {
+        const column = columns[key];
+        if (!column) throw new Error(`Sandprint: where uses "${key}", which is not a column of "${getTableName(table)}"`);
+        return value === null ? isNull(column) : eq(column, value);
+      });
+      return and(condition(base, userId), ...parts)!;
+    }
     if (isKeyed(link)) {
       const { columns, rows } = link.sandprintKeyed;
       if (rows.length === 0) return sql`1 = 0`;
@@ -165,19 +190,27 @@ function makeTx(db: DrizzleDb): DbTx<DrizzleLink> {
     return inner;
   }
 
+  async function lock(link: DrizzleLink, userId: string): Promise<void> {
+    if (dialect === "sqlite" || isKeyed(link) || isPath(link) || isFiltered(link)) return;
+    const query = db.select({ value: sql`1` }).from(tableOf(link)).where(eq(link, userId)) as unknown as { for(strength: "update"): Promise<unknown> };
+    await query.for("update");
+  }
+
   async function countRows(link: DrizzleLink, userId: string): Promise<number> {
     const rows = (await db.select({ value: count() }).from(tableOf(link)).where(condition(link, userId))) as { value: number | string }[];
     return Number(rows[0]?.value ?? 0);
   }
 
   function directColumn(link: DrizzleLink): Column | null {
-    const base = isKeyed(link) ? link.sandprintKeyed.base : link;
-    return isPath(base) || isKeyed(base) ? null : base;
+    const base = unfiltered(isKeyed(link) ? link.sandprintKeyed.base : link);
+    return isPath(base) || isKeyed(base) || isFiltered(base) ? null : base;
   }
 
   return {
+    lock,
     raw: db,
     store: sqlStore(runner(db, dialect)),
+    sql: { dialect, run: runner(db, dialect) },
     count: countRows,
     async select(link, userId) {
       return (await db.select().from(tableOf(link)).where(condition(link, userId))) as Row[];
@@ -228,7 +261,16 @@ export function drizzleAdapter(input: DrizzleLike): DbAdapter<DrizzleLink> {
   return {
     ...makeTx(db),
     describe: describeLink,
-    sql: { dialect: dialectOf(db), run: runner(db, dialectOf(db)) },
-    transaction: (fn) => db.transaction((tx) => fn(makeTx(tx))),
+    filter: (link, where) => {
+      if (isKeyed(link) || isFiltered(link)) throw new Error("Sandprint: where can only be used on a column or path() link");
+      return { sandprintFiltered: { base: link, where } };
+    },
+    route: (link) => {
+      const plain = unfiltered(link);
+      const steps = isKeyed(plain) ? [] : isPath(plain) ? plain.sandprintPath : [];
+      return { table: getTableName(tableOf(link)), through: steps.slice(1).map((c) => getTableName(tableOfColumn(c))) };
+    },
+    transaction: (fn, options) =>
+      db.transaction((tx) => fn(makeTx(tx)), options?.isolation && dialectOf(db) !== "sqlite" ? { isolationLevel: options.isolation } : undefined),
   };
 }

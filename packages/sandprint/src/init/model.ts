@@ -1,6 +1,6 @@
 import { orderTables } from "../core/graph.js";
 
-export type SuggestedAction = "delete" | "anonymize" | "keep" | "transferOrDelete" | "decide";
+export type SuggestedAction = "delete" | "anonymize" | "keep" | "unlink" | "transferOrDelete" | "decide";
 
 export interface ModelColumn {
   key: string;
@@ -8,6 +8,7 @@ export interface ModelColumn {
   primary: boolean;
   boolean?: boolean;
   notNull?: boolean;
+  indexed?: boolean;
 }
 
 export interface ModelTable {
@@ -44,6 +45,8 @@ export interface AnalyzedTable {
   action: SuggestedAction;
   why: string;
   fields?: Record<string, string | null>;
+  where?: Record<string, string>;
+  guessed?: boolean;
   strip?: string[];
   keepLink?: boolean;
   after: string[];
@@ -54,6 +57,7 @@ export interface SchemaTable {
   dbName: string;
   columns: string[];
   personal: string[];
+  unindexed?: string[];
 }
 
 export interface Analysis {
@@ -75,10 +79,9 @@ const PERSON_TABLE =
   /(^|_)(users?|(user|member|customer)_?profiles?|profiles|contacts?|customers?|clients?|members?|persons?|people|employees?|staff|patients?|leads?|subscribers?|applicants?|candidates?|guests?|attendees?|authors?|accounts?)$/i;
 const CONTENT = /(^|_)(body|content|text|message|comment|note|description)$/i;
 const OWNER_LINK = /^(user|author|owner|creator|member|account)(_?id)?$/i;
-const AUDIT_LINK =
-  /^(created|updated|modified|last_?modified|deleted|approved|reviewed|archived|resolved|closed|completed|submitted|published|invited|requested|rejected|cancell?ed|uploaded|verified|reported|flagged)_?by(_?[a-z]+?)?(_?id)?$/i;
-const AUDIT_TABLE = /audit|log|event|history|activity|trail/i;
-const AUDIT_ONLY = /audit|(^|_)logs?$|trail|(^|_)history$/i;
+const AUDIT_LINK = /^([a-z]+_)*[a-z]+(ed|en)_by(_[a-z]+)?(_id)?$|^([a-z]+_)+by(_[a-z]+)?_id$|^actor(_[a-z]+)?(_id)?$/i;
+const AUDIT_TABLE = /audit|(^|_)logs?($|_)|trail|(^|_)histor(y|ies)($|_)|activity_?logs?|event_?logs?|changelogs?/i;
+const AUDIT_ONLY = /audit|(^|_)logs?$|trail|(^|_)histor(y|ies)$/i;
 const MAX_PATH = 3;
 const BILLING_PARENT = /subscription|plan|license|seat/i;
 const FINANCIAL = /(^|[_\s])bills?($|[_\s])|invoice|payment|order|purchase|sale|transaction|receipt|charge|refund|billing|ledger|tax|payout/i;
@@ -137,6 +140,29 @@ function pointsElsewhere(column: ModelColumn, users: ModelTable, tables: ModelTa
   );
 }
 
+function impliedTable(column: ModelColumn, users: ModelTable, tables: ModelTable[]): ModelTable | undefined {
+  if (!/_?id$/i.test(column.key) && !/_id$/i.test(column.dbName)) return undefined;
+  const target = impliedTarget(column);
+  return tables.find(
+    (t) =>
+      t !== users &&
+      tableWords(t)
+        .map(singular)
+        .some((n) => n === target || n.endsWith(`_${target}`)),
+  );
+}
+
+function typedPairs(table: ModelTable): { type: ModelColumn; id: ModelColumn }[] {
+  const pairs: { type: ModelColumn; id: ModelColumn }[] = [];
+  for (const id of table.columns) {
+    const stem = snake(id.key).match(/^(.+)_id$/)?.[1];
+    if (!stem || id.primary || table.foreignKeys.some((fk) => fk.columnKey === id.key)) continue;
+    const type = table.columns.find((c) => snake(c.key) === `${stem}_type`);
+    if (type) pairs.push({ type, id });
+  }
+  return pairs;
+}
+
 function pickUsers(tables: ModelTable[], wanted?: string): ModelTable {
   if (wanted) {
     const match = tables.find((t) => t.ref === wanted || t.dbName === wanted);
@@ -171,16 +197,27 @@ function suggest(table: ModelTable, linkKey: string, context: SuggestContext): P
       : "";
   const link = table.columns.find((c) => c.key === linkKey);
 
+  const requiredLink = Boolean(link?.notNull) && context.onDelete !== "set null";
+  const auditKeep = (): Pick<AnalyzedTable, "action" | "why" | "strip"> =>
+    requiredLink
+      ? {
+          action: "decide",
+          why: `audit trail, but ${linkKey} cannot be empty, so it cannot be cleared. Choose delete, or keep with keepLink: true if you must keep who did what`,
+        }
+      : { action: "keep", why: `audit trail or history. Rows are kept and the user reference is cleared${left}. Confirm retention`, strip: clearable };
+
   if (table.junction) return { action: "delete", why: "link table between the user and other rows" };
   if (link && isAuditLink(link)) {
-    if (AUDIT_TABLE.test(name)) {
-      return { action: "keep", why: "audit trail, usually kept for security or legal reasons. Confirm retention", keepLink: true };
+    if (AUDIT_TABLE.test(name)) return auditKeep();
+    if (requiredLink) {
+      return {
+        action: "decide",
+        why: `shared record the user only created, but ${linkKey} cannot be empty, so it cannot be cleared. Choose delete or transferOrDelete`,
+      };
     }
     return { action: "keep", why: `shared record the user only created. Kept, and the user reference is removed${left}`, strip: clearable };
   }
-  if (tableWords(table).some((w) => AUDIT_ONLY.test(w))) {
-    return { action: "keep", why: "audit trail or history, usually kept for security or legal reasons. Confirm retention", keepLink: true };
-  }
+  if (tableWords(table).some((w) => AUDIT_ONLY.test(w))) return auditKeep();
   if (FINANCIAL.test(name) || context.billingParent) {
     return { action: "keep", why: `looks financial. Confirm how long the law says to keep it${left}`, strip: clearable };
   }
@@ -206,7 +243,7 @@ function suggest(table: ModelTable, linkKey: string, context: SuggestContext): P
     return { action: "delete", why: `the user's own data, named after ${context.users.dbName}` };
   }
   if (context.onDelete === "cascade") return { action: "delete", why: "your schema already deletes these rows with the user (ON DELETE CASCADE)" };
-  return { action: "decide", why: "not sure. Choose delete, anonymize or keep" };
+  return { action: "decide", why: "not sure. Choose delete, anonymize, keep or unlink" };
 }
 
 function group(map: Map<string, string[]>, key: string, value: string): void {
@@ -225,7 +262,6 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
 
   const warnings: string[] = [];
   const noForeignKey = new Map<string, string[]>();
-  const extraStamps = new Map<string, string[]>();
   const unlinkedPersonal: { table: ModelTable; columns: string[] }[] = [];
   const linked: { table: ModelTable; linkKey: string; linkKind: AnalyzedTable["linkKind"]; onDelete?: OnDelete; relation?: string }[] = [];
 
@@ -236,13 +272,6 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
       const isAudit = (key: string) => AUDIT_LINK.test(snake(key));
       const preferred = toUsers.find((fk) => /^user/i.test(fk.columnKey)) ?? toUsers.find((fk) => !isAudit(fk.columnKey)) ?? toUsers[0]!;
       linked.push({ table, linkKey: preferred.columnKey, linkKind: "foreignKey", onDelete: preferred.onDelete, relation: preferred.relation });
-      if (toUsers.length > 1) {
-        const rest = toUsers
-          .filter((fk) => fk !== preferred)
-          .map((fk) => fk.columnKey)
-          .join(", ");
-        warnings.push(`${table.dbName}: links to ${users.dbName} in more than one column. Sandprint uses "${preferred.columnKey}". Check ${rest}`);
-      }
       continue;
     }
     const candidates = table.columns.filter((c) => !c.primary && !table.foreignKeys.some((fk) => fk.columnKey === c.key) && !pointsElsewhere(c, users, tables));
@@ -250,22 +279,10 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
     if (byName) {
       linked.push({ table, linkKey: byName.key, linkKind: "name" });
       group(noForeignKey, byName.key, table.dbName);
-      const otherStamps = candidates.filter((c) => c !== byName && isAuditLink(c)).map((c) => c.key);
-      if (otherStamps.length > 0 && isAuditLink(byName) && !AUDIT_TABLE.test(tableWords(table).join(" "))) {
-        group(extraStamps, `${otherStamps.join(", ")}|${byName.key}`, table.dbName);
-      }
       continue;
     }
     const personal = table.columns.filter((c) => isPersonal(c, table)).map((c) => c.key);
     if (personal.length > 0) unlinkedPersonal.push({ table, columns: personal });
-  }
-
-  for (const [column, names] of noForeignKey) {
-    warnings.push(`${column} has no foreign key on ${names.join(", ")}. Sandprint guessed it holds a ${users.dbName} id. Confirm, or remove those rules`);
-  }
-  for (const [key, names] of extraStamps) {
-    const [stamps, cleared] = key.split("|");
-    warnings.push(`${stamps} on ${names.join(", ")} can also hold this user's id. Sandprint only clears ${cleared}. Add rules if those must be cleared too`);
   }
 
   const keyOf = (t: ModelTable) => (options.keyBy === "dbName" ? t.dbName : t.ref);
@@ -309,18 +326,94 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
     });
   }
 
+  const extras: AnalyzedTable[] = [];
+  for (const table of tables) {
+    const main = result.get(table);
+    const columns = [
+      ...table.foreignKeys
+        .filter((fk) => fk.target === users && fk.onDelete !== "set null" && fk.onDelete !== "cascade")
+        .map((fk) => ({ key: fk.columnKey, kind: "foreignKey" as const, onDelete: fk.onDelete, relation: fk.relation })),
+      ...table.columns
+        .filter(
+          (c) =>
+            !c.primary &&
+            !table.foreignKeys.some((fk) => fk.columnKey === c.key) &&
+            !pointsElsewhere(c, users, tables) &&
+            (isOwnerLink(c) || isAuditLink(c)) &&
+            !(table === users && isOwnerLink(c)),
+        )
+        .map((c) => ({ key: c.key, kind: "name" as const, onDelete: undefined, relation: undefined })),
+    ].filter((c) => c.key !== main?.linkColumn && !(table === users && c.key === idColumn));
+    for (const column of columns) {
+      const required = table.columns.find((c) => c.key === column.key)?.notNull;
+      if (column.kind === "name") group(noForeignKey, column.key, table.dbName);
+      const whose = table === users ? "other users' rows" : "rows that are kept";
+      extras.push({
+        source: table.source,
+        key: `${keyOf(table)}.${column.key}`,
+        ref: table.ref,
+        dbName: table.dbName,
+        linkColumn: column.key,
+        linkKind: column.kind,
+        linkOnDelete: column.onDelete,
+        relation: column.relation,
+        after: [],
+        ...(required
+          ? {
+              action: "decide" as const,
+              why: `${column.key} can hold this user's id in ${whose}, and it cannot be empty. Choose delete, transferOrDelete, or keep with keepLink: true`,
+            }
+          : { action: "unlink" as const, why: `${column.key} can hold this user's id in ${whose}. The rows are kept and the reference is cleared` }),
+      });
+    }
+  }
+  for (const [column, names] of noForeignKey) {
+    warnings.push(`${column} has no foreign key on ${names.join(", ")}. Sandprint guessed it holds a ${users.dbName} id. Confirm, or remove those rules`);
+  }
+  const userWord = singular(snake(users.dbName));
+  for (const table of tables) {
+    if (table === users) continue;
+    for (const { type, id } of typedPairs(table)) {
+      if (result.get(table)?.linkColumn === id.key || extras.some((e) => e.dbName === table.dbName && e.linkColumn === id.key)) continue;
+      extras.push({
+        source: table.source,
+        key: result.has(table) || extras.some((e) => e.dbName === table.dbName) ? `${keyOf(table)}.${id.key}` : keyOf(table),
+        ref: table.ref,
+        dbName: table.dbName,
+        linkColumn: id.key,
+        linkKind: "name",
+        where: { [type.key]: userWord },
+        after: [],
+        action: "decide",
+        why: `${id.key} holds ids of different kinds of rows, depending on ${type.key}. Set where to the ${type.key} value your app uses for ${users.dbName} (Sandprint guessed "${userWord}"), then choose an action. If it also holds ids of other rows that belong to the user, like their sessions, add a path() rule with a where for each`,
+      });
+    }
+  }
+
   const removesRows = (t: AnalyzedTable) => t.action === "delete" || t.action === "transferOrDelete" || t.action === "decide";
   const blockers = new Map<string, string[]>();
   const required = new Map<string, string[]>();
   const handledByDb = (fk: ModelForeignKey) => fk.onDelete === "cascade" || fk.onDelete === "set null";
   const followable = (t: AnalyzedTable) => t.action !== "transferOrDelete";
 
+  const relationNames = tables.some((t) => t.foreignKeys.some((fk) => fk.relation));
   let frontier = new Set([...result.keys()].filter((t) => result.get(t)!.linkKind !== "owned"));
   for (let depth = 0; depth < MAX_PATH && frontier.size > 0; depth++) {
     const next = new Set<ModelTable>();
     for (const table of tables) {
       if (table === users || result.has(table)) continue;
-      const options = table.foreignKeys.filter(
+      const implied: ModelForeignKey[] = relationNames
+        ? []
+        : table.columns
+            .filter((c) => !c.primary && !table.foreignKeys.some((fk) => fk.columnKey === c.key) && !typedPairs(table).some((p) => p.id === c))
+            .flatMap((c) => {
+              const target = impliedTable(c, users, tables);
+              const targetKey = target?.columns.find((t) => t.primary)?.key;
+              return target && targetKey && target !== table
+                ? [{ columnKey: c.key, target, targetKey, guessed: true } as ModelForeignKey & { guessed: true }]
+                : [];
+            });
+      const options = [...table.foreignKeys, ...implied].filter(
         (fk) => fk.target !== table && fk.onDelete !== "set null" && frontier.has(fk.target) && followable(result.get(fk.target)!),
       );
       const rank = (f: ModelForeignKey) => ["delete", "decide"].indexOf(result.get(f.target)!.action) + 1 || 3;
@@ -349,6 +442,9 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
         via: [{ source: parent.source, ref: parent.ref, dbName: parent.dbName, column: parent.linkColumn, relation: parent.relation }, ...(parent.via ?? [])],
         after: [],
         ...suggestion,
+        ...((fk as { guessed?: boolean }).guessed
+          ? { guessed: true, why: `${suggestion.why}. ${fk.columnKey} has no foreign key, so Sandprint guessed it points to ${parent.dbName}. Confirm` }
+          : {}),
       });
       if (!parent.after.includes(keyOf(table))) parent.after.push(keyOf(table));
       next.add(table);
@@ -466,7 +562,7 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
     if (rule.action === "keep" && rule.strip?.length === 0) delete rule.strip;
   }
 
-  const list = [...result.values()];
+  const list = [...result.values(), ...extras];
   const order = orderTables(Object.fromEntries(list.map((t) => [t.key, { after: t.after }])));
   list.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
 
@@ -475,6 +571,7 @@ export function analyzeModel(allTables: ModelTable[], options: AnalyzeOptions = 
     dbName: t.dbName,
     columns: t.columns.map((c) => c.key),
     personal: t.columns.filter((c) => isPersonal(c, t)).map((c) => c.key),
+    unindexed: t.columns.filter((c) => c.indexed === false).map((c) => c.key),
   }));
   return {
     users: { source: users.source, ref: users.ref, dbName: users.dbName, idColumn, ...(clear.length > 0 ? { clear } : {}) },

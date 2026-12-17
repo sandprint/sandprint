@@ -1,4 +1,4 @@
-export type Action = "delete" | "anonymize" | "keep" | "transferOrDelete";
+export type Action = "delete" | "anonymize" | "keep" | "unlink" | "transferOrDelete";
 
 export type Row = Record<string, unknown>;
 
@@ -18,12 +18,16 @@ export interface DbTx<L> {
   delete(link: L, userId: string): Promise<number>;
   byKeys(link: L, rows: Row[], key?: string[]): L;
   values(link: L): Promise<unknown[]>;
+  lock?(link: L, userId: string): Promise<void>;
+  sql?: { dialect: "postgres" | "mysql" | "sqlite"; run(text: string, params: unknown[]): Promise<Row[]> };
 }
 
 export interface DbAdapter<L> extends DbTx<L> {
-  transaction<T>(fn: (tx: DbTx<L>) => Promise<T>): Promise<T>;
+  transaction<T>(fn: (tx: DbTx<L>) => Promise<T>, options?: { isolation?: "serializable" }): Promise<T>;
   describe?(link: L): string;
-  sql?: { dialect: "postgres" | "mysql" | "sqlite"; run(text: string, params: unknown[]): Promise<Row[]> };
+  route?(link: L): { table: string; through: string[] };
+  filter?(link: L, where: Record<string, WhereValue>): L;
+  checkLink?(link: L): string | undefined;
   connect?(): Promise<void>;
   close?(): Promise<void>;
 }
@@ -68,8 +72,11 @@ export interface StorageTarget {
   erase(keys: string[]): Promise<ServiceResult>;
 }
 
+export type WhereValue = string | number | boolean | null;
+
 interface BaseRule<L> {
-  link: L;
+  link: L | L[];
+  where?: Record<string, WhereValue>;
   after?: string[];
   from?: string;
   label?: string;
@@ -93,13 +100,18 @@ export interface KeepRule<L> extends BaseRule<L> {
   keepLink?: boolean;
 }
 
+export interface UnlinkRule<L> extends BaseRule<L> {
+  action: "unlink";
+  reason?: string;
+}
+
 export interface TransferOrDeleteRule<L> extends BaseRule<L> {
   action: "transferOrDelete";
   key?: string[];
   resolve(input: { row: Row; userId: string; db: unknown }): Promise<TransferOutcome>;
 }
 
-export type TableRule<L> = DeleteRule<L> | AnonymizeRule<L> | KeepRule<L> | TransferOrDeleteRule<L>;
+export type TableRule<L> = DeleteRule<L> | AnonymizeRule<L> | KeepRule<L> | UnlinkRule<L> | TransferOrDeleteRule<L>;
 
 export type ServiceState = JobState;
 
@@ -126,6 +138,7 @@ export interface SandprintConfig<L> {
   user: { link: L; clear?: string[]; show?: string[] };
   tables: Record<string, TableRule<L>>;
   services?: Connector[];
+  beforeCommit?(input: { db: unknown; userId: string; receipt: ReceiptPayload; replay: boolean }): Promise<void> | void;
   receipts: {
     privateKey: string;
     salt: string;
@@ -133,6 +146,7 @@ export interface SandprintConfig<L> {
   };
   retries?: number;
   concurrency?: number;
+  isolation?: "serializable";
   fetch?: typeof fetch;
   check?: {
     ignore?: Record<string, string>;
@@ -141,6 +155,8 @@ export interface SandprintConfig<L> {
 
 export interface PlanItem {
   table: string;
+  dbTable?: string;
+  column?: string;
   label?: string;
   action: Action;
   rows: number;
@@ -156,6 +172,7 @@ export interface Plan {
   tables: PlanItem[];
   services: { name: string; id: string | null }[];
   blocked: { table: string; rows: number }[];
+  totals: { dbTable: string; rows: number; rules: number }[];
   token: string | null;
   expiresAt: string | null;
   summary: string;
@@ -168,9 +185,19 @@ export interface ReceiptPayload {
   previewedAt?: string;
   skippedPreview?: true;
   reason?: string;
-  tables: { table: string; action: Action | "transferred"; rows: number; reason?: string; stripped?: string[] }[];
+  tables: {
+    table: string;
+    rule?: string;
+    dbTable?: string;
+    column?: string;
+    action: Action | "transferred";
+    rows: number;
+    reason?: string;
+    stripped?: string[];
+  }[];
   services: { name: string; state: ServiceState; ref?: string; note?: string }[];
   verified: boolean;
+  verification?: { scope: "rules" | "database"; tables?: number; columns?: number };
   version: string;
 }
 
@@ -181,6 +208,8 @@ export interface Receipt extends ReceiptPayload {
 export interface EraseOptions {
   reason?: string;
   confirm: string | null | "skip";
+  strict?: boolean;
+  scan?: boolean | { values?: string[] };
 }
 
 export interface ReceiptStatus {

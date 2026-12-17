@@ -57,6 +57,17 @@ afterAll(() => {
 });
 
 describe("sandprint CLI", { timeout: 60_000 }, () => {
+  it("keygen prints keys and a salt, and --env prints lines for a .env file", () => {
+    const text = cli("keygen");
+    expect(text.code).toBe(0);
+    expect(text.out).toContain("BEGIN PRIVATE KEY");
+    expect(text.out).toContain("SANDPRINT_SALT");
+    const env = cli("keygen", "--env").out.trim().split("\n");
+    expect(env.map((l) => l.split("=")[0])).toEqual(["SANDPRINT_PRIVATE_KEY", "SANDPRINT_PUBLIC_KEY", "SANDPRINT_SALT"]);
+    expect(env[0]).toMatch(/^SANDPRINT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\\n.+\\n-----END PRIVATE KEY-----"$/);
+    expect(env[2]).toMatch(/^SANDPRINT_SALT="[\w-]{43}"$/);
+  });
+
   it("prints the version with --version and -v", async () => {
     const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string };
     expect(cli("--version")).toMatchObject({ code: 0, out: `${version}\n` });
@@ -127,6 +138,10 @@ describe("sandprint CLI", { timeout: 60_000 }, () => {
     expect(receipt.previewedAt).toEqual(expect.any(String));
 
     expect(JSON.parse(cli("erase", "u1", "--confirm", token).out).id).toBe(receipt.id);
+    const saved = cli("erase", "u1", "--confirm", token, "--out", "receipt.json");
+    expect(saved.code).toBe(0);
+    expect(saved.out).toContain(`Receipt ${receipt.id} saved to receipt.json`);
+    expect(JSON.parse(readFileSync(join(dir, "receipt.json"), "utf8")).id).toBe(receipt.id);
     expect(cli("preview", "u1")).toMatchObject({ code: 1, err: expect.stringMatching(/no user/i) });
     expect(JSON.parse(cli("preview", "u2", "--json").out).tables[0].rows).toBe(1);
 
