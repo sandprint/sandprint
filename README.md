@@ -19,30 +19,9 @@ Works with **Drizzle**, **Prisma** and **TypeORM**, on Postgres, MySQL and SQLit
 npx sandprint try
 ```
 
-It starts a sample app in memory and deletes one user, Lily, the usual way: `DELETE FROM users` with `ON DELETE CASCADE`.
+It starts a sample app in memory and deletes one user, Lily, the usual way: `DELETE FROM users` with `ON DELETE CASCADE`. Then it erases her again with Sandprint. Nothing to set up, and your project is not touched.
 
-```txt
-× 3 invoices deleted. Tax law says to keep them.
-× The "Design team" workspace is gone, with 3 tasks Omar and Ana work on.
-× Lily is still in 6 columns, 9 rows:
-   audit_logs.actor_id              id     2 rows
-   audit_logs.entity_id             id     1 row
-   audit_logs.payload               email  1 row
-   notifications.actor_id           id     2 rows
-   notifications.data               name   2 rows
-   support_tickets.requester_email  email  1 row
-```
-
-Then it erases her again with Sandprint:
-
-```txt
-erase    done in 72 ms. Receipt rcpt_cd44ca74-d1dc-4ed0-aef7-bb4aa55e01c1, signed (valid), checked: whole database.
-scan     nothing left. Searched 40 columns in 10 tables for her id, email and name.
-✓ 3 invoices kept for tax, with her email and address removed.
-✓ "Design team" now belongs to Omar. All 3 tasks are still there.
-```
-
-Nothing to set up, and your project is not touched.
+<img src="https://raw.githubusercontent.com/sandprint/sandprint/main/assets/try.svg" alt="npx sandprint try: the usual delete removes invoices tax law says to keep, deletes a shared workspace, and leaves Lily in 6 columns. Sandprint keeps the invoices, gives the workspace to Omar, signs a receipt, and a scan finds nothing left." width="100%">
 
 ## Why
 

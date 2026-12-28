@@ -6,6 +6,10 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 
 ## [Unreleased]
 
+### Changed
+
+- The README shows a short recording of `npx sandprint try`.
+
 ## [0.0.14] - 2026-12-28
 
 ### Added
