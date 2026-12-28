@@ -6,6 +6,8 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 
 ## [Unreleased]
 
+## [0.0.14] - 2026-12-28
+
 ### Added
 
 - `npx sandprint try` shows Sandprint on a sample app, with nothing to set up. It starts an in-memory Postgres, deletes one user the usual way with `ON DELETE CASCADE`, lists what that broke and where the user is still left, then erases her with Sandprint and scans the whole database. The first run downloads PGlite and Drizzle through `npx`.
@@ -13,6 +15,7 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 ### Changed
 
 - The preview text says "1 row", and shows the note about rules that overlap once.
+- The demo uses sandprint 0.0.13, and PGlite is updated to 0.6.4.
 - README, SECURITY.md, CODE_OF_CONDUCT.md and the npm package no longer name a person. Contact goes through GitHub issues and GitHub's private reporting.
 
 ## [0.0.13] - 2026-12-17
@@ -174,7 +177,8 @@ Test release.
 
 - First test release: core engine (`preview`, `erase`, `export`, signed receipts), Drizzle and Prisma adapters, and Stripe, S3, PostHog and Resend connectors. Not ready for production use.
 
-[Unreleased]: https://github.com/sandprint/sandprint/compare/v0.0.13...HEAD
+[Unreleased]: https://github.com/sandprint/sandprint/compare/v0.0.14...HEAD
+[0.0.14]: https://github.com/sandprint/sandprint/compare/v0.0.13...v0.0.14
 [0.0.13]: https://github.com/sandprint/sandprint/compare/v0.0.12...v0.0.13
 [0.0.12]: https://github.com/sandprint/sandprint/compare/v0.0.11...v0.0.12
 [0.0.11]: https://github.com/sandprint/sandprint/compare/v0.0.10...v0.0.11
