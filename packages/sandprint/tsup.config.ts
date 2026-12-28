@@ -25,6 +25,6 @@ export default defineConfig([
     format: ["esm"],
     banner: { js: "#!/usr/bin/env node" },
     sourcemap: true,
-    external: ["drizzle-orm", "typeorm", "jiti"],
+    external: ["drizzle-orm", "typeorm", "jiti", "@electric-sql/pglite"],
   },
 ]);

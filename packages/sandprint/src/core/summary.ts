@@ -19,13 +19,16 @@ export function summarize(plan: Omit<Plan, "summary">, options: { all?: boolean 
       .map(([k, v]) => `${k} ${String(v)}`)
       .join(", ")}`,
   ];
-  lines.push(...shown.map((t) => `${t.table.padEnd(width)}  ${String(t.rows).padStart(6)} rows  ${t.action}${details(t)}`));
+  lines.push(...shown.map((t) => `${t.table.padEnd(width)}  ${String(t.rows).padStart(6)} ${t.rows === 1 ? "row " : "rows"}  ${t.action}${details(t)}`));
   if (hidden > 0) lines.push(`${hidden} other ${hidden === 1 ? "rule matches" : "rules match"} no rows`);
   for (const s of plan.services) {
     lines.push(`${s.name.padEnd(width)}  ${s.id ? "found".padStart(11) : "not linked".padStart(11)}  erase`);
   }
-  for (const t of plan.totals ?? []) {
-    if (t.rows > 0) lines.push(`${t.dbTable}: up to ${t.rows} rows in ${t.rules} rules. Rules on one table can overlap, so erase can report fewer`);
+  const totals = (plan.totals ?? []).filter((t) => t.rows > 0);
+  if (totals.length > 0) {
+    lines.push(
+      `Up to ${totals.map((t) => `${t.rows} rows in ${t.dbTable} (${t.rules} rules)`).join(", ")}. Rules on one table can match the same rows, so erase can report fewer`,
+    );
   }
   for (const b of plan.blocked) lines.push(`Blocked: ${b.rows} ${b.table} ${b.rows === 1 ? "row needs" : "rows need"} a decision first`);
   return lines.join("\n");
