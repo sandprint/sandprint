@@ -112,7 +112,7 @@ describe("preview totals and receipt fields", () => {
       { dbTable: "replies", rows: 1, rules: 2 },
     ]);
     expect(plan.tables.find((t) => t.table === "tickets:closed_by_id")).toMatchObject({ dbTable: "tickets", column: "closed_by_id" });
-    expect(plan.summary).toContain("tickets: up to 3 rows in 3 rules");
+    expect(plan.summary).toContain("Up to 3 rows in tickets (3 rules), 1 rows in replies (2 rules)");
     expect(plan.summary).toContain("1 other rule matches no rows");
     expect(plan.summary).not.toContain("unused");
     const { summarize } = await import("../src/core/summary.js");

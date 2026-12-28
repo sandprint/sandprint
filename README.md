@@ -13,6 +13,37 @@ Works with **Drizzle**, **Prisma** and **TypeORM**, on Postgres, MySQL and SQLit
 
 [![CI](https://github.com/sandprint/sandprint/actions/workflows/ci.yml/badge.svg)](https://github.com/sandprint/sandprint/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/sandprint)](https://www.npmjs.com/package/sandprint) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/sandprint/sandprint/badge)](https://scorecard.dev/viewer/?uri=github.com/sandprint/sandprint)
 
+## See it in 10 seconds
+
+```sh
+npx sandprint try
+```
+
+It starts a sample app in memory and deletes one user, Lily, the usual way: `DELETE FROM users` with `ON DELETE CASCADE`.
+
+```txt
+× 3 invoices deleted. Tax law says to keep them.
+× The "Design team" workspace is gone, with 3 tasks Omar and Ana work on.
+× Lily is still in 6 columns, 9 rows:
+   audit_logs.actor_id              id     2 rows
+   audit_logs.entity_id             id     1 row
+   audit_logs.payload               email  1 row
+   notifications.actor_id           id     2 rows
+   notifications.data               name   2 rows
+   support_tickets.requester_email  email  1 row
+```
+
+Then it erases her again with Sandprint:
+
+```txt
+erase    done in 72 ms. Receipt rcpt_cd44ca74-d1dc-4ed0-aef7-bb4aa55e01c1, signed (valid), checked: whole database.
+scan     nothing left. Searched 40 columns in 10 tables for her id, email and name.
+✓ 3 invoices kept for tax, with her email and address removed.
+✓ "Design team" now belongs to Omar. All 3 tasks are still there.
+```
+
+Nothing to set up, and your project is not touched.
+
 ## Why
 
 Most apps delete one row in the `users` table and hope for the best. That leaves sessions that still work, files nobody can find, and the same person still in Stripe or your analytics. A careless `ON DELETE CASCADE` can also delete data that belongs to other users.
@@ -32,7 +63,7 @@ When you call `erase(userId)`, Sandprint:
 
 The same setup also exports a user's data with `sandprint.export(userId)`.
 
-To see it work first, run the [demo app](examples/demo): two accounts, one deleted, nothing to set up.
+To see it in a web app, run the [demo app](examples/demo): two accounts, one deleted, nothing to set up.
 
 ## Quick start
 
@@ -380,9 +411,9 @@ The full docs are at **[sandprint.github.io/docs](https://sandprint.github.io/do
 
 See [CONTRIBUTING.md](https://github.com/sandprint/sandprint/blob/main/CONTRIBUTING.md).
 
-## Maintainer
+## Contact
 
-Belayneh Getachew ([@elayneh](https://github.com/elayneh)), [belaynehgetachewu@gmail.com](mailto:belaynehgetachewu@gmail.com). Report bugs in [GitHub issues](https://github.com/sandprint/sandprint/issues) and security problems as described in [SECURITY.md](https://github.com/sandprint/sandprint/blob/main/SECURITY.md).
+Report bugs and ideas in [GitHub issues](https://github.com/sandprint/sandprint/issues). Report security problems privately, as described in [SECURITY.md](https://github.com/sandprint/sandprint/blob/main/SECURITY.md).
 
 ## License
 

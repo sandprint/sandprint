@@ -11,6 +11,7 @@ import { analysisJson, runInit, summary } from "../init/run.js";
 const HELP = `sandprint <command>
 
 Commands
+  try                             See Sandprint erase a user from a sample app, in memory. Needs nothing set up
   keygen [--env]                  Create an Ed25519 key pair for signing receipts, and a salt. --env prints .env lines
   verify <receipt.json> --key <public.pem>
                                   Check a receipt's signature
@@ -60,7 +61,7 @@ Options
   -h, --help                      Print this help
 `;
 
-const COMMANDS = ["keygen", "verify", "init", "check", "migrate", "preview", "erase", "scan", "status", "resume", "erased", "replay"];
+const COMMANDS = ["try", "keygen", "verify", "init", "check", "migrate", "preview", "erase", "scan", "status", "resume", "erased", "replay"];
 
 const USAGE: Record<string, string> = { preview: "<user id>", erase: "<user id>", scan: "<user id>", status: "<receipt id>" };
 
@@ -109,6 +110,26 @@ async function main(): Promise<number> {
   }
 
   switch (command) {
+    case "try": {
+      const ready = await Promise.all([import("@electric-sql/pglite"), import("drizzle-orm/pglite")]).then(
+        () => true,
+        () => false,
+      );
+      if (ready) return (await import("../try/index.js")).runTry();
+      if (process.env.SANDPRINT_TRY_CHILD) {
+        console.error("Could not load the in-memory Postgres. Run: npm install @electric-sql/pglite drizzle-orm, then npx sandprint try");
+        return 1;
+      }
+      console.log("Getting an in-memory Postgres (PGlite) for the sample app. This takes a moment the first time.\n");
+      const { spawnSync } = await import("node:child_process");
+      const npx = process.platform === "win32" ? "npx.cmd" : "npx";
+      const result = spawnSync(npx, ["--yes", "-p", `sandprint@${VERSION}`, "-p", "@electric-sql/pglite@^0.6", "-p", "drizzle-orm@^0.45", "sandprint", "try"], {
+        stdio: "inherit",
+        env: { ...process.env, SANDPRINT_TRY_CHILD: "1" },
+        shell: process.platform === "win32",
+      });
+      return result.status ?? 1;
+    }
     case "keygen": {
       const { privateKey, publicKey } = generateSigningKeys();
       const salt = randomBytes(32).toString("base64url");

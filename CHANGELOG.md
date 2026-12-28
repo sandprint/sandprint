@@ -6,6 +6,15 @@ Sandprint is still in 0.0.x. Any release can have breaking changes until 0.1.0. 
 
 ## [Unreleased]
 
+### Added
+
+- `npx sandprint try` shows Sandprint on a sample app, with nothing to set up. It starts an in-memory Postgres, deletes one user the usual way with `ON DELETE CASCADE`, lists what that broke and where the user is still left, then erases her with Sandprint and scans the whole database. The first run downloads PGlite and Drizzle through `npx`.
+
+### Changed
+
+- The preview text says "1 row", and shows the note about rules that overlap once.
+- README, SECURITY.md, CODE_OF_CONDUCT.md and the npm package no longer name a person. Contact goes through GitHub issues and GitHub's private reporting.
+
 ## [0.0.13] - 2026-12-17
 
 ### Added

@@ -24,7 +24,7 @@ In this repository, its issues, pull requests and discussions, on the docs site,
 
 ## Reporting
 
-Email the maintainer at [belaynehgetachewu@gmail.com](mailto:belaynehgetachewu@gmail.com). You can also use GitHub's **Report content** option on any comment. Reports are kept private.
+Use GitHub's **Report content** option on any comment or issue, or GitHub's private reporting in the repository's Security tab. Reports are kept private.
 
 ## What happens next
 
